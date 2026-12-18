@@ -23,7 +23,7 @@
         android:name="juloo.keyboard2.LayoutMakerActivity"
         android:label="@string/layout_maker_title"
         android:icon="@mipmap/ic_launcher"
-        android:theme="@style/settingsTheme"
+        android:theme="@style/appTheme"
         android:exported="false"
         android:hardwareAccelerated="true"
         android:windowSoftInputMode="adjustResize"

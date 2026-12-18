@@ -18,15 +18,24 @@
   var SOURCE_HOLD_MS = 210;
   var SUBSLOT_EXTRACT_MS = 260;
   var LENS_CUSHION_PX = 42;
+  var ANCHOR_CUSHION_PX = 18;
+  var LENS_REOPEN_COOLDOWN_MS = 260;
   var MOVE_SLOP_PX = 10;
   var MAX_UNDO = 60;
+  var MIN_KEY_WIDTH = 0.2;
+  var MAX_KEY_WIDTH = 10;
+  var MAX_KEY_SHIFT = 10;
+  var MIN_KB_WIDTH = 1;
+  var MAX_KB_WIDTH = 40;
 
   var state = {
     model: null,
     undoStack: [],
     redoStack: [],
     activeTab: "letters",
-    selected: null, // { rowIdx, keyIdx }
+    selected: null, // primary { rowIdx, keyIdx }
+    selectedKeys: [], // array of { rowIdx, keyIdx }
+    multiSelect: false,
     locPrefix: false
   };
 
@@ -53,6 +62,8 @@
     rowIdx: -1,
     keyIdx: -1,
     activeDir: null,
+    anchorRect: null,
+    closedCooldown: null, // { rowIdx, keyIdx, until }
     extractTimer: null,
     extractDir: null
   };
@@ -113,12 +124,98 @@
     els.btnRedo.disabled = state.redoStack.length === 0;
   }
 
+  function clampNumber(raw, min, max) {
+    var trimmed = String(raw === undefined || raw === null ? "" : raw).trim();
+    if (!trimmed) return null;
+    var v = parseFloat(trimmed);
+    if (!isFinite(v)) return null;
+    if (v < min) v = min;
+    if (v > max) v = max;
+    return Math.round(v * 1000) / 1000;
+  }
+
+  function formatClamped(v) {
+    return v === null ? "" : String(v);
+  }
+
+  function keySelIndex(r, k) {
+    for (var i = 0; i < state.selectedKeys.length; i++) {
+      if (state.selectedKeys[i].rowIdx === r && state.selectedKeys[i].keyIdx === k) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  function isKeySelected(r, k) {
+    return keySelIndex(r, k) !== -1;
+  }
+
+  function normalizeSelection() {
+    var seen = {};
+    var out = [];
+    for (var i = 0; i < state.selectedKeys.length; i++) {
+      var item = state.selectedKeys[i];
+      if (!item || !state.model.rows[item.rowIdx] || !state.model.rows[item.rowIdx].keys[item.keyIdx]) {
+        continue;
+      }
+      var key = item.rowIdx + ":" + item.keyIdx;
+      if (!seen[key]) {
+        seen[key] = true;
+        out.push({ rowIdx: item.rowIdx, keyIdx: item.keyIdx });
+      }
+    }
+    out.sort(function (a, b) {
+      return a.rowIdx !== b.rowIdx ? a.rowIdx - b.rowIdx : a.keyIdx - b.keyIdx;
+    });
+    state.selectedKeys = out;
+    if (state.selected && (!state.model.rows[state.selected.rowIdx] || !state.model.rows[state.selected.rowIdx].keys[state.selected.keyIdx])) {
+      state.selected = out.length > 0 ? { rowIdx: out[0].rowIdx, keyIdx: out[0].keyIdx } : null;
+    } else if (!state.selected && out.length > 0) {
+      state.selected = { rowIdx: out[0].rowIdx, keyIdx: out[0].keyIdx };
+    }
+  }
+
+  function setSingleSelection(r, k) {
+    state.selected = { rowIdx: r, keyIdx: k };
+    state.selectedKeys = [{ rowIdx: r, keyIdx: k }];
+  }
+
+  function toggleKeyInSelection(r, k) {
+    var idx = keySelIndex(r, k);
+    if (idx !== -1) {
+      state.selectedKeys.splice(idx, 1);
+      if (state.selected && state.selected.rowIdx === r && state.selected.keyIdx === k) {
+        state.selected = state.selectedKeys.length > 0 ? state.selectedKeys[state.selectedKeys.length - 1] : null;
+      }
+    } else {
+      state.selectedKeys.push({ rowIdx: r, keyIdx: k });
+      state.selected = { rowIdx: r, keyIdx: k };
+    }
+    normalizeSelection();
+  }
+
+  function clearSelection() {
+    state.multiSelect = false;
+    state.selected = null;
+    state.selectedKeys = [];
+    updateSelectionClasses();
+    renderInspector();
+  }
+
   function clearInvalidSelection() {
-    if (!state.selected) return;
-    var r = state.selected.rowIdx;
-    var k = state.selected.keyIdx;
-    if (!state.model.rows[r] || !state.model.rows[r].keys[k]) {
-      state.selected = null;
+    normalizeSelection();
+  }
+
+  function updateSelectionClasses() {
+    var nodes = els.keyboardFrame.querySelectorAll(".canvas-key");
+    for (var i = 0; i < nodes.length; i++) {
+      var r = parseInt(nodes[i].getAttribute("data-row-idx"), 10);
+      var k = parseInt(nodes[i].getAttribute("data-key-idx"), 10);
+      var isPrimary = state.selected && state.selected.rowIdx === r && state.selected.keyIdx === k;
+      var inMulti = state.selectedKeys.length > 0 && isKeySelected(r, k);
+      nodes[i].classList.toggle("selected", !!isPrimary);
+      nodes[i].classList.toggle("multi-selected", !!inMulti && (state.multiSelect || state.selectedKeys.length > 1));
     }
   }
 
@@ -273,7 +370,12 @@
   // --- Rendering (strictly safe DOM element and text APIs) ---
 
   function syncMetaInputs() {
-    els.metaName.value = state.model.name || "";
+    if (document.activeElement !== els.metaName) {
+      els.metaName.value = state.model.name || "";
+    }
+    if (els.metaWidth && document.activeElement !== els.metaWidth) {
+      els.metaWidth.value = state.model.width || "";
+    }
     els.metaScript.value = state.model.script || "latin";
     els.metaBottomRow.checked = !!state.model.bottom_row;
     els.metaEmbeddedNum.checked = !!state.model.embedded_number_row;
@@ -320,7 +422,7 @@
         scale: "",
         keys: [{ slots: {}, width: "", shift: "", role: "normal", indication: "", anticircle: "" }]
       });
-      state.selected = { rowIdx: insertIdx, keyIdx: 0 };
+      setSingleSelection(insertIdx, 0);
       renderAll();
       setStatus("Inserted new row #" + (insertIdx + 1) + ".", "ok");
     });
@@ -348,7 +450,7 @@
         indication: "",
         anticircle: ""
       });
-      state.selected = { rowIdx: rowIdx, keyIdx: insertIdx };
+      setSingleSelection(rowIdx, insertIdx);
       renderAll();
       setStatus("Inserted blank key in Row " + (rowIdx + 1) + ".", "ok");
     });
@@ -378,19 +480,13 @@
         if (state.selected && state.selected.rowIdx === rIdx && state.selected.keyIdx === kIdx) {
           keyEl.classList.add("selected");
         }
+        if ((state.multiSelect || state.selectedKeys.length > 1) && isKeySelected(rIdx, kIdx)) {
+          keyEl.classList.add("multi-selected");
+        }
         keyEl.setAttribute("data-row-idx", String(rIdx));
         keyEl.setAttribute("data-key-idx", String(kIdx));
 
-        var w = parseFloat(key.width) || 1;
-        var sh = parseFloat(key.shift) || 0;
-        keyEl.style.width = Math.max(24, Math.round(w * 42)) + "px";
-        if (sh > 0) {
-          keyEl.style.marginLeft = Math.round(sh * 42) + "px";
-          var shBadge = document.createElement("span");
-          shBadge.className = "canvas-key-shift-badge";
-          shBadge.textContent = "+" + key.shift;
-          keyEl.appendChild(shBadge);
-        }
+        applyKeyElementMetrics(keyEl, key);
 
         DIRS.forEach(function (dir) {
           var cell = document.createElement("span");
@@ -413,27 +509,91 @@
     });
   }
 
+  function applyKeyElementMetrics(keyEl, key) {
+    var parsedW = clampNumber(key.width, MIN_KEY_WIDTH, MAX_KEY_WIDTH);
+    var w = parsedW !== null ? parsedW : 1;
+    var parsedSh = clampNumber(key.shift, 0, MAX_KEY_SHIFT);
+    var sh = parsedSh !== null ? parsedSh : 0;
+
+    keyEl.style.width = Math.max(24, Math.round(w * 42)) + "px";
+    keyEl.style.marginLeft = sh > 0 ? Math.round(sh * 42) + "px" : "";
+
+    var existingBadge = keyEl.querySelector(".canvas-key-shift-badge");
+    if (sh > 0) {
+      if (!existingBadge) {
+        existingBadge = document.createElement("span");
+        existingBadge.className = "canvas-key-shift-badge";
+        keyEl.insertBefore(existingBadge, keyEl.firstChild);
+      }
+      existingBadge.textContent = "+" + formatClamped(sh);
+    } else if (existingBadge && existingBadge.parentNode) {
+      existingBadge.parentNode.removeChild(existingBadge);
+    }
+  }
+
+  function patchSelectedKeyDom() {
+    if (!state.selected) return;
+    var r = state.selected.rowIdx;
+    var k = state.selected.keyIdx;
+    var keyObj = state.model.rows[r] && state.model.rows[r].keys[k];
+    if (!keyObj) return;
+    var keyEl = els.keyboardFrame.querySelector(
+      '.canvas-key[data-row-idx="' + r + '"][data-key-idx="' + k + '"]'
+    );
+    if (!keyEl) return;
+    keyEl.classList.remove("role-normal", "role-action", "role-space_bar", "role-suggestion");
+    keyEl.classList.add("role-" + (keyObj.role || "normal"));
+    applyKeyElementMetrics(keyEl, keyObj);
+  }
+
   function globalDisplayLabel(tok) {
     return window.LayoutCatalog.displayLabelForToken(tok);
   }
 
   function renderInspector() {
-    if (!state.selected || !state.model.rows[state.selected.rowIdx] || !state.model.rows[state.selected.rowIdx].keys[state.selected.keyIdx]) {
+    normalizeSelection();
+    var selCount = state.selectedKeys.length;
+    if (selCount === 0) {
       els.inspectorEmpty.classList.remove("hidden");
       els.inspectorControls.classList.add("hidden");
+      if (els.inspEmptyMulti) {
+        els.inspEmptyMulti.classList.toggle("btn-toggle-active", state.multiSelect);
+        els.inspEmptyMulti.textContent = state.multiSelect ? "Selecting..." : "Select Keys";
+      }
       return;
     }
     els.inspectorEmpty.classList.add("hidden");
     els.inspectorControls.classList.remove("hidden");
-    var r = state.selected.rowIdx;
-    var k = state.selected.keyIdx;
-    var keyObj = state.model.rows[r].keys[k];
-    els.inspPosLabel.textContent = "R" + (r + 1) + " C" + (k + 1);
-    els.inspWidth.value = keyObj.width || "1";
-    els.inspShift.value = keyObj.shift || "0";
-    els.inspRole.value = keyObj.role || "normal";
-    els.inspIndication.value = keyObj.indication || "";
-    els.inspAnticircle.value = keyObj.anticircle || "";
+
+    var isMultiCount = selCount > 1;
+    els.btnMultiSelect.classList.toggle("btn-toggle-active", state.multiSelect);
+    els.btnMultiSelect.textContent = state.multiSelect ? "Select ✓" : "Select";
+    els.btnSelClear.classList.toggle("hidden", !state.multiSelect && !isMultiCount);
+    els.inspSingleProps.classList.toggle("hidden", isMultiCount);
+
+    if (isMultiCount) {
+      els.inspPosLabel.textContent = selCount + " keys";
+      els.inspDelKey.textContent = "Delete " + selCount;
+    } else {
+      var r = state.selected.rowIdx;
+      var k = state.selected.keyIdx;
+      var keyObj = state.model.rows[r].keys[k];
+      els.inspPosLabel.textContent = "R" + (r + 1) + " C" + (k + 1);
+      els.inspDelKey.textContent = "Delete Key";
+      if (document.activeElement !== els.inspWidth) {
+        els.inspWidth.value = keyObj.width || "1";
+      }
+      if (document.activeElement !== els.inspShift) {
+        els.inspShift.value = keyObj.shift || "0";
+      }
+      els.inspRole.value = keyObj.role || "normal";
+      if (document.activeElement !== els.inspIndication) {
+        els.inspIndication.value = keyObj.indication || "";
+      }
+      if (document.activeElement !== els.inspAnticircle) {
+        els.inspAnticircle.value = keyObj.anticircle || "";
+      }
+    }
   }
 
   function renderCatalogTabs() {
@@ -646,38 +806,68 @@
 
     // Position lens cleanly centered near anchor key, clamped inside viewport.
     var rect = anchorEl.getBoundingClientRect();
+    lens.anchorRect = {
+      left: rect.left,
+      right: rect.right,
+      top: rect.top,
+      bottom: rect.bottom
+    };
     var lensW = els.dropLens.offsetWidth || 210;
     var lensH = els.dropLens.offsetHeight || 195;
     var vw = window.innerWidth;
     var vh = window.innerHeight;
     var left = Math.max(8, Math.min(vw - lensW - 8, rect.left + rect.width / 2 - lensW / 2));
-    var top = rect.top - lensH - 10;
+    var top = rect.top - lensH - 6;
     if (top < 8) {
-      top = Math.min(vh - lensH - 8, rect.bottom + 10);
+      top = Math.min(vh - lensH - 8, rect.bottom + 6);
+    }
+    if (top < 8) {
+      top = Math.max(8, Math.min(vh - lensH - 8, rect.top + rect.height / 2 - lensH / 2));
     }
     els.dropLens.style.left = Math.round(left) + "px";
     els.dropLens.style.top = Math.round(top) + "px";
   }
 
-  function closeLens() {
+  function closeLens(recordCooldown) {
     if (lens.extractTimer) {
       clearTimeout(lens.extractTimer);
       lens.extractTimer = null;
     }
+    if (recordCooldown && lens.rowIdx >= 0 && lens.keyIdx >= 0) {
+      lens.closedCooldown = {
+        rowIdx: lens.rowIdx,
+        keyIdx: lens.keyIdx,
+        until: Date.now() + LENS_REOPEN_COOLDOWN_MS
+      };
+    }
     lens.extractDir = null;
     lens.open = false;
     lens.activeDir = null;
+    lens.anchorRect = null;
     els.dropLens.classList.add("hidden");
   }
 
-  function findNearestLensDir(x, y) {
+  function isPointInRectExpanded(x, y, rect, pad) {
+    if (!rect) return false;
+    return (
+      x >= rect.left - pad &&
+      x <= rect.right + pad &&
+      y >= rect.top - pad &&
+      y <= rect.bottom + pad
+    );
+  }
+
+  function isPointInLensKeepOpenZone(x, y) {
     var lensRect = els.dropLens.getBoundingClientRect();
-    if (
-      x < lensRect.left - LENS_CUSHION_PX ||
-      x > lensRect.right + LENS_CUSHION_PX ||
-      y < lensRect.top - LENS_CUSHION_PX ||
-      y > lensRect.bottom + LENS_CUSHION_PX
-    ) {
+    return (
+      isPointInRectExpanded(x, y, lensRect, LENS_CUSHION_PX) ||
+      isPointInRectExpanded(x, y, lens.anchorRect, ANCHOR_CUSHION_PX)
+    );
+  }
+
+  function findNearestLensDir(x, y, allowOutsideLens) {
+    var lensRect = els.dropLens.getBoundingClientRect();
+    if (!allowOutsideLens && !isPointInRectExpanded(x, y, lensRect, LENS_CUSHION_PX)) {
       return null;
     }
     var cells = els.lensGrid.querySelectorAll(".lens-cell");
@@ -840,8 +1030,12 @@
         holdTimer = null;
         keyEl.classList.remove("hover-arming");
         if (!moved && !lens.open && !drag.active) {
-          state.selected = { rowIdx: rowIdx, keyIdx: keyIdx };
-          renderCanvas();
+          if (state.multiSelect) {
+            toggleKeyInSelection(rowIdx, keyIdx);
+          } else {
+            setSingleSelection(rowIdx, keyIdx);
+          }
+          updateSelectionClasses();
           renderInspector();
         }
       }
@@ -911,14 +1105,15 @@
     drag.y = ev.clientY;
     updateGhostPosition(drag.x, drag.y);
 
-    // 1. If 3x3 drop lens is already open, handle forgiving nearest-slot snap exclusively (zero gutter conflict).
+    // 1. If 3x3 drop lens is already open, keep it open across BOTH lens rect and anchor key rect
+    // to eliminate pop-up/pop-down jitter near key edges.
     if (lens.open && lens.mode === "drop") {
-      var snappedDir = findNearestLensDir(drag.x, drag.y);
-      if (snappedDir !== null) {
-        lens.activeDir = snappedDir;
+      if (isPointInLensKeepOpenZone(drag.x, drag.y)) {
+        lens.activeDir = findNearestLensDir(drag.x, drag.y, true);
         return;
       }
-      closeLens();
+      closeLens(true);
+      return;
     }
 
     // 2. If over Source Palette, cancel/remove zone takes priority.
@@ -946,6 +1141,14 @@
     if (keyEl) {
       var rIdx = parseInt(keyEl.getAttribute("data-row-idx"), 10);
       var kIdx = parseInt(keyEl.getAttribute("data-key-idx"), 10);
+      if (
+        lens.closedCooldown &&
+        lens.closedCooldown.rowIdx === rIdx &&
+        lens.closedCooldown.keyIdx === kIdx &&
+        Date.now() < lens.closedCooldown.until
+      ) {
+        return;
+      }
       if (!drag.hoverKeyCoords || drag.hoverKeyCoords.rowIdx !== rIdx || drag.hoverKeyCoords.keyIdx !== kIdx) {
         clearHoverKeyTimer();
         drag.hoverKeyCoords = { rowIdx: rIdx, keyIdx: kIdx };
@@ -955,7 +1158,7 @@
           keyEl.classList.remove("hover-arming");
           if (drag.active) {
             openLens(rIdx, kIdx, keyEl, "drop");
-            lens.activeDir = findNearestLensDir(drag.x, drag.y);
+            lens.activeDir = findNearestLensDir(drag.x, drag.y, true);
           }
         }, LENS_DELAY_MS);
       }
@@ -996,7 +1199,7 @@
       delete state.model.rows[origin.rowIdx].keys[origin.keyIdx].slots[origin.dir];
     }
     state.model.rows[rowIdx].keys[keyIdx].slots[dir] = drag.token;
-    state.selected = { rowIdx: rowIdx, keyIdx: keyIdx };
+    setSingleSelection(rowIdx, keyIdx);
     renderAll();
     setStatus("Placed '" + drag.token + "' in R" + (rowIdx + 1) + " C" + (keyIdx + 1) + " (" + dir + ").", "ok");
   }
@@ -1021,13 +1224,13 @@
     if (gType === "row") {
       var insertRow = parseInt(gutterEl.getAttribute("data-row-insert"), 10);
       state.model.rows.splice(insertRow, 0, { height: "", shift: "", scale: "", keys: [newKey] });
-      state.selected = { rowIdx: insertRow, keyIdx: 0 };
+      setSingleSelection(insertRow, 0);
       setStatus("Inserted new row #" + (insertRow + 1) + " with '" + drag.token + "'.", "ok");
     } else if (gType === "key") {
       var rIdx = parseInt(gutterEl.getAttribute("data-row-idx"), 10);
       var kInsert = parseInt(gutterEl.getAttribute("data-key-insert"), 10);
       state.model.rows[rIdx].keys.splice(kInsert, 0, newKey);
-      state.selected = { rowIdx: rIdx, keyIdx: kInsert };
+      setSingleSelection(rIdx, kInsert);
       setStatus("Inserted '" + drag.token + "' in Row " + (rIdx + 1) + ".", "ok");
     } else if (gType === "corner-key") {
       var crIdx = parseInt(gutterEl.getAttribute("data-row-idx"), 10);
@@ -1035,7 +1238,7 @@
       var targetRow = state.model.rows[crIdx];
       var cInsert = side === "left" ? 0 : targetRow.keys.length;
       targetRow.keys.splice(cInsert, 0, newKey);
-      state.selected = { rowIdx: crIdx, keyIdx: cInsert };
+      setSingleSelection(crIdx, cInsert);
       setStatus("Expanded Row " + (crIdx + 1) + " (" + side + ") with '" + drag.token + "'.", "ok");
     }
     renderAll();
@@ -1052,10 +1255,10 @@
     var y = ev.clientY;
 
     if (lens.open && lens.mode === "drop") {
-      var dir = findNearestLensDir(x, y) || lens.activeDir;
+      var dir = findNearestLensDir(x, y, true) || lens.activeDir;
       var lr = lens.rowIdx;
       var lk = lens.keyIdx;
-      closeLens();
+      closeLens(false);
       if (dir) {
         applyDropToSlot(lr, lk, dir);
         finishDragCleanup();
@@ -1133,11 +1336,321 @@
     }
     state.model = parsed;
     state.selected = null;
-    closeLens();
+    state.selectedKeys = [];
+    state.multiSelect = false;
+    closeLens(false);
     renderAll();
     if (label) {
       setStatus(label, "ok");
     }
+  }
+
+  // --- Select & Move Keys Engine (cluster-safe, single undo per operation) ---
+
+  function rebuildSelectionFromRefs(rowKeyPairs) {
+    var out = [];
+    var rows = state.model.rows;
+    for (var i = 0; i < rowKeyPairs.length; i++) {
+      var pair = rowKeyPairs[i];
+      var rIdx = rows.indexOf(pair.rowObj);
+      if (rIdx === -1) continue;
+      var kIdx = rows[rIdx].keys.indexOf(pair.keyObj);
+      if (kIdx === -1) continue;
+      out.push({ rowIdx: rIdx, keyIdx: kIdx });
+    }
+    state.selectedKeys = out;
+    state.selected = out.length > 0 ? { rowIdx: out[0].rowIdx, keyIdx: out[0].keyIdx } : null;
+    normalizeSelection();
+  }
+
+  function groupSelectionByRow() {
+    var byRow = {};
+    state.selectedKeys.forEach(function (sel) {
+      if (!byRow[sel.rowIdx]) byRow[sel.rowIdx] = [];
+      byRow[sel.rowIdx].push(sel.keyIdx);
+    });
+    Object.keys(byRow).forEach(function (rk) {
+      byRow[rk].sort(function (a, b) { return a - b; });
+    });
+    return byRow;
+  }
+
+  function selectColumnFromPrimary() {
+    if (!state.selected) return;
+    var col = state.selected.keyIdx;
+    var next = [];
+    for (var r = 0; r < state.model.rows.length; r++) {
+      if (state.model.rows[r].keys[col]) {
+        next.push({ rowIdx: r, keyIdx: col });
+      }
+    }
+    if (next.length === 0) return;
+    state.multiSelect = true;
+    state.selectedKeys = next;
+    normalizeSelection();
+    updateSelectionClasses();
+    renderInspector();
+    setStatus("Selected column C" + (col + 1) + " (" + state.selectedKeys.length + " keys). Tap extra keys to add/remove, then move.", "info");
+  }
+
+  function moveSelectionHorizontal(delta) {
+    normalizeSelection();
+    if (state.selectedKeys.length === 0) return;
+    var byRow = groupSelectionByRow();
+    var rowKeys = Object.keys(byRow);
+    var refs = [];
+    var canMoveAny = false;
+
+    rowKeys.forEach(function (rk) {
+      var rIdx = parseInt(rk, 10);
+      var row = state.model.rows[rIdx];
+      var selSet = {};
+      byRow[rk].forEach(function (k) { selSet[k] = true; });
+      if (delta < 0) {
+        for (var k = 1; k < row.keys.length; k++) {
+          if (selSet[k] && !selSet[k - 1]) { canMoveAny = true; break; }
+        }
+      } else {
+        for (var k2 = row.keys.length - 2; k2 >= 0; k2--) {
+          if (selSet[k2] && !selSet[k2 + 1]) { canMoveAny = true; break; }
+        }
+      }
+    });
+
+    if (!canMoveAny) {
+      setStatus("Selected key(s) already at the " + (delta < 0 ? "left" : "right") + " edge.", "info");
+      return;
+    }
+
+    pushUndo();
+    rowKeys.forEach(function (rk) {
+      var rIdx = parseInt(rk, 10);
+      var row = state.model.rows[rIdx];
+      var keys = row.keys;
+      var selSet = {};
+      byRow[rk].forEach(function (k) { selSet[k] = true; });
+
+      var movedObjects = [];
+      byRow[rk].forEach(function (k) { movedObjects.push(keys[k]); });
+
+      if (delta < 0) {
+        for (var i = 1; i < keys.length; i++) {
+          if (selSet[i] && !selSet[i - 1]) {
+            var tmp = keys[i - 1];
+            keys[i - 1] = keys[i];
+            keys[i] = tmp;
+            selSet[i - 1] = true;
+            delete selSet[i];
+          }
+        }
+      } else {
+        for (var j = keys.length - 2; j >= 0; j--) {
+          if (selSet[j] && !selSet[j + 1]) {
+            var tmp2 = keys[j + 1];
+            keys[j + 1] = keys[j];
+            keys[j] = tmp2;
+            selSet[j + 1] = true;
+            delete selSet[j];
+          }
+        }
+      }
+
+      movedObjects.forEach(function (kObj) {
+        refs.push({ rowObj: row, keyObj: kObj });
+      });
+    });
+
+    rebuildSelectionFromRefs(refs);
+    renderCanvas();
+    renderInspector();
+    setStatus("Moved " + state.selectedKeys.length + " key(s) " + (delta < 0 ? "left" : "right") + ".", "ok");
+  }
+
+  function moveSelectionToEdge(edge) {
+    normalizeSelection();
+    if (state.selectedKeys.length === 0) return;
+    var byRow = groupSelectionByRow();
+    var rowKeys = Object.keys(byRow);
+    var willChange = false;
+
+    rowKeys.forEach(function (rk) {
+      var rIdx = parseInt(rk, 10);
+      var keys = state.model.rows[rIdx].keys;
+      var idxs = byRow[rk];
+      if (edge === "left") {
+        for (var i = 0; i < idxs.length; i++) {
+          if (idxs[i] !== i) { willChange = true; break; }
+        }
+      } else {
+        var offset = keys.length - idxs.length;
+        for (var j = 0; j < idxs.length; j++) {
+          if (idxs[j] !== offset + j) { willChange = true; break; }
+        }
+      }
+    });
+
+    if (!willChange) {
+      setStatus("Selected key(s) already aligned to the " + edge + " edge.", "info");
+      return;
+    }
+
+    pushUndo();
+    var refs = [];
+    rowKeys.forEach(function (rk) {
+      var rIdx = parseInt(rk, 10);
+      var row = state.model.rows[rIdx];
+      var selSet = {};
+      byRow[rk].forEach(function (k) { selSet[k] = true; });
+      var moving = [];
+      var staying = [];
+      for (var i = 0; i < row.keys.length; i++) {
+        if (selSet[i]) moving.push(row.keys[i]);
+        else staying.push(row.keys[i]);
+      }
+      row.keys = edge === "left" ? moving.concat(staying) : staying.concat(moving);
+      moving.forEach(function (kObj) {
+        refs.push({ rowObj: row, keyObj: kObj });
+      });
+    });
+
+    rebuildSelectionFromRefs(refs);
+    renderCanvas();
+    renderInspector();
+    setStatus("Moved " + state.selectedKeys.length + " key(s) to the " + edge + " edge.", "ok");
+  }
+
+  function moveSelectionVertical(delta) {
+    normalizeSelection();
+    if (state.selectedKeys.length === 0) return;
+    var rows = state.model.rows;
+    for (var i = 0; i < state.selectedKeys.length; i++) {
+      var targetR = state.selectedKeys[i].rowIdx + delta;
+      if (targetR < 0 || targetR >= rows.length) {
+        setStatus("Cannot move selected key(s) " + (delta < 0 ? "above Row 1." : "below the last row."), "info");
+        return;
+      }
+    }
+
+    var byRow = groupSelectionByRow();
+    var rowIndices = Object.keys(byRow).map(function (s) { return parseInt(s, 10); });
+    rowIndices.sort(function (a, b) { return delta < 0 ? a - b : b - a; });
+
+    pushUndo();
+    var plan = rowIndices.map(function (rIdx) {
+      var srcRow = rows[rIdx];
+      var dstRow = rows[rIdx + delta];
+      var idxs = byRow[String(rIdx)];
+      var items = idxs.map(function (kIdx) {
+        return { keyObj: srcRow.keys[kIdx], origIdx: kIdx };
+      });
+      return { srcRow: srcRow, dstRow: dstRow, idxs: idxs, items: items };
+    });
+
+    // Remove moving keys from source rows first (descending index inside each row).
+    plan.forEach(function (p) {
+      for (var m = p.idxs.length - 1; m >= 0; m--) {
+        p.srcRow.keys.splice(p.idxs[m], 1);
+      }
+    });
+
+    // Insert into target rows preserving order and near original column index.
+    var refs = [];
+    plan.forEach(function (p) {
+      var insertBase = Math.min(p.items[0].origIdx, p.dstRow.keys.length);
+      var keyObjs = p.items.map(function (it) { return it.keyObj; });
+      Array.prototype.splice.apply(p.dstRow.keys, [insertBase, 0].concat(keyObjs));
+      keyObjs.forEach(function (kObj) {
+        refs.push({ rowObj: p.dstRow, keyObj: kObj });
+      });
+    });
+
+    // Drop any rows emptied by the move.
+    state.model.rows = state.model.rows.filter(function (row) {
+      return row.keys.length > 0;
+    });
+
+    rebuildSelectionFromRefs(refs);
+    renderCanvas();
+    renderInspector();
+    setStatus("Moved " + state.selectedKeys.length + " key(s) " + (delta < 0 ? "up" : "down") + " one row.", "ok");
+  }
+
+  function deleteSelectedKeys() {
+    normalizeSelection();
+    if (state.selectedKeys.length === 0) return;
+    var totalKeys = 0;
+    state.model.rows.forEach(function (row) { totalKeys += row.keys.length; });
+    if (state.selectedKeys.length >= totalKeys) {
+      setStatus("Cannot delete every key — at least one key must remain.", "err");
+      return;
+    }
+    var count = state.selectedKeys.length;
+    pushUndo();
+    var byRow = groupSelectionByRow();
+    Object.keys(byRow)
+      .map(function (s) { return parseInt(s, 10); })
+      .sort(function (a, b) { return b - a; })
+      .forEach(function (rIdx) {
+        var idxs = byRow[String(rIdx)];
+        for (var i = idxs.length - 1; i >= 0; i--) {
+          state.model.rows[rIdx].keys.splice(idxs[i], 1);
+        }
+        if (state.model.rows[rIdx].keys.length === 0) {
+          state.model.rows.splice(rIdx, 1);
+        }
+      });
+    state.selected = null;
+    state.selectedKeys = [];
+    state.multiSelect = false;
+    renderAll();
+    setStatus("Deleted " + count + (count === 1 ? " key." : " keys."), "ok");
+  }
+
+  function bindBufferedUndoInput(inputEl, onApply) {
+    var sessionSnapshot = null;
+    var sessionDirty = false;
+    inputEl.addEventListener("focus", function () {
+      sessionSnapshot = cloneModel(state.model);
+      sessionDirty = false;
+    });
+    inputEl.addEventListener("input", function () {
+      if (sessionSnapshot === null) {
+        sessionSnapshot = cloneModel(state.model);
+      }
+      if (onApply(inputEl.value, false)) {
+        sessionDirty = true;
+      }
+    });
+    inputEl.addEventListener("change", function () {
+      if (sessionSnapshot === null) {
+        sessionSnapshot = cloneModel(state.model);
+      }
+      if (onApply(inputEl.value, true)) {
+        sessionDirty = true;
+      }
+      if (sessionDirty && sessionSnapshot) {
+        state.undoStack.push(sessionSnapshot);
+        if (state.undoStack.length > MAX_UNDO) {
+          state.undoStack.shift();
+        }
+        state.redoStack.length = 0;
+        updateUndoButtons();
+      }
+      sessionSnapshot = null;
+      sessionDirty = false;
+    });
+    inputEl.addEventListener("blur", function () {
+      if (sessionDirty && sessionSnapshot) {
+        state.undoStack.push(sessionSnapshot);
+        if (state.undoStack.length > MAX_UNDO) {
+          state.undoStack.shift();
+        }
+        state.redoStack.length = 0;
+        updateUndoButtons();
+      }
+      sessionSnapshot = null;
+      sessionDirty = false;
+    });
   }
 
   function wireControls() {
@@ -1147,8 +1660,17 @@
     els.btnUndo.addEventListener("click", undo);
     els.btnRedo.addEventListener("click", redo);
     els.btnTest.addEventListener("click", function () {
-      if (hasBridge()) window.AndroidBridge.toggleTestInput();
-      else setStatus("Live IME test box is available inside the Android app.", "info");
+      if (hasBridge()) {
+        window.AndroidBridge.toggleTestInput();
+      } else {
+        var active = document.body.classList.toggle("test-mode");
+        setStatus(
+          active
+            ? "Compact Try-It-Out layout enabled (live IME box available in the Android app)."
+            : "Exited Try-It-Out layout.",
+          "info"
+        );
+      }
     });
     els.btnSave.addEventListener("click", saveToApp);
 
@@ -1162,9 +1684,28 @@
       else els.btnXml.click();
     });
 
-    els.metaName.addEventListener("change", function () {
-      pushUndo();
-      state.model.name = els.metaName.value.trim();
+    bindBufferedUndoInput(els.metaName, function (val, isCommit) {
+      var next = isCommit ? val.trim() : val;
+      if (state.model.name === next) return false;
+      state.model.name = next;
+      return true;
+    });
+    bindBufferedUndoInput(els.metaWidth, function (val, isCommit) {
+      var trimmed = val.trim();
+      var clamped = trimmed ? clampNumber(trimmed, MIN_KB_WIDTH, MAX_KB_WIDTH) : null;
+      var next = clamped !== null ? formatClamped(clamped) : "";
+      if (isCommit && trimmed && clamped === null) {
+        els.metaWidth.value = state.model.width || "";
+        setStatus("Keyboard width must be a number between " + MIN_KB_WIDTH + " and " + MAX_KB_WIDTH + ".", "err");
+        return false;
+      }
+      if (isCommit && next !== trimmed) {
+        els.metaWidth.value = next;
+      }
+      if (trimmed && clamped === null) return false;
+      if (state.model.width === next) return false;
+      state.model.width = next;
+      return true;
     });
     els.metaScript.addEventListener("change", function () {
       pushUndo();
@@ -1194,37 +1735,110 @@
       state.locPrefix = els.locToggle.checked;
     });
 
-    // Inspector fields
-    els.inspWidth.addEventListener("change", function () {
-      if (!state.selected) return;
-      pushUndo();
-      var v = parseFloat(els.inspWidth.value);
-      state.model.rows[state.selected.rowIdx].keys[state.selected.keyIdx].width = (!isNaN(v) && v > 0) ? String(v) : "";
-      renderCanvas();
+    // Inspector fields (O(1) in-place DOM patching prevents WebView layout hangs & focus loss)
+    bindBufferedUndoInput(els.inspWidth, function (val, isCommit) {
+      if (!state.selected) return false;
+      var keyObj = state.model.rows[state.selected.rowIdx].keys[state.selected.keyIdx];
+      var trimmed = val.trim();
+      if (!trimmed) {
+        if (!isCommit) return false;
+        if (keyObj.width === "") return false;
+        keyObj.width = "";
+        els.inspWidth.value = "1";
+        patchSelectedKeyDom();
+        return true;
+      }
+      var clamped = clampNumber(trimmed, MIN_KEY_WIDTH, MAX_KEY_WIDTH);
+      if (clamped === null) {
+        if (isCommit) {
+          els.inspWidth.value = keyObj.width || "1";
+          setStatus("Key width must be between " + MIN_KEY_WIDTH + " and " + MAX_KEY_WIDTH + ".", "err");
+        }
+        return false;
+      }
+      var next = clamped === 1 ? "" : formatClamped(clamped);
+      if (isCommit) {
+        els.inspWidth.value = formatClamped(clamped);
+      }
+      if (keyObj.width === next) return false;
+      keyObj.width = next;
+      patchSelectedKeyDom();
+      return true;
     });
-    els.inspShift.addEventListener("change", function () {
-      if (!state.selected) return;
-      pushUndo();
-      var v = parseFloat(els.inspShift.value);
-      state.model.rows[state.selected.rowIdx].keys[state.selected.keyIdx].shift = (!isNaN(v) && v >= 0) ? String(v) : "";
-      renderCanvas();
+    bindBufferedUndoInput(els.inspShift, function (val, isCommit) {
+      if (!state.selected) return false;
+      var keyObj = state.model.rows[state.selected.rowIdx].keys[state.selected.keyIdx];
+      var trimmed = val.trim();
+      if (!trimmed) {
+        if (!isCommit) return false;
+        if (keyObj.shift === "") return false;
+        keyObj.shift = "";
+        els.inspShift.value = "0";
+        patchSelectedKeyDom();
+        return true;
+      }
+      var clamped = clampNumber(trimmed, 0, MAX_KEY_SHIFT);
+      if (clamped === null) {
+        if (isCommit) {
+          els.inspShift.value = keyObj.shift || "0";
+          setStatus("Key shift must be between 0 and " + MAX_KEY_SHIFT + ".", "err");
+        }
+        return false;
+      }
+      var next = clamped === 0 ? "" : formatClamped(clamped);
+      if (isCommit) {
+        els.inspShift.value = formatClamped(clamped);
+      }
+      if (keyObj.shift === next) return false;
+      keyObj.shift = next;
+      patchSelectedKeyDom();
+      return true;
     });
     els.inspRole.addEventListener("change", function () {
       if (!state.selected) return;
       pushUndo();
       state.model.rows[state.selected.rowIdx].keys[state.selected.keyIdx].role = els.inspRole.value;
-      renderCanvas();
+      patchSelectedKeyDom();
     });
-    els.inspIndication.addEventListener("change", function () {
-      if (!state.selected) return;
-      pushUndo();
-      state.model.rows[state.selected.rowIdx].keys[state.selected.keyIdx].indication = els.inspIndication.value.trim();
+    bindBufferedUndoInput(els.inspIndication, function (val, isCommit) {
+      if (!state.selected) return false;
+      var keyObj = state.model.rows[state.selected.rowIdx].keys[state.selected.keyIdx];
+      var next = isCommit ? val.trim() : val;
+      if (keyObj.indication === next) return false;
+      keyObj.indication = next;
+      return true;
     });
-    els.inspAnticircle.addEventListener("change", function () {
-      if (!state.selected) return;
-      pushUndo();
-      state.model.rows[state.selected.rowIdx].keys[state.selected.keyIdx].anticircle = els.inspAnticircle.value.trim();
+    bindBufferedUndoInput(els.inspAnticircle, function (val, isCommit) {
+      if (!state.selected) return false;
+      var keyObj = state.model.rows[state.selected.rowIdx].keys[state.selected.keyIdx];
+      var next = isCommit ? val.trim() : val;
+      if (keyObj.anticircle === next) return false;
+      keyObj.anticircle = next;
+      return true;
     });
+
+    // Multi-select & cluster move buttons
+    function toggleMultiSelectMode() {
+      state.multiSelect = !state.multiSelect;
+      if (state.multiSelect) {
+        setStatus("Multi-select ON — tap keys to add/remove them, then use |< ← ↑ ↓ → >| to move.", "info");
+      } else if (state.selectedKeys.length > 1) {
+        var keep = state.selected || state.selectedKeys[0];
+        setSingleSelection(keep.rowIdx, keep.keyIdx);
+      }
+      updateSelectionClasses();
+      renderInspector();
+    }
+    els.inspEmptyMulti.addEventListener("click", toggleMultiSelectMode);
+    els.btnMultiSelect.addEventListener("click", toggleMultiSelectMode);
+    els.btnSelCol.addEventListener("click", selectColumnFromPrimary);
+    els.btnMoveStart.addEventListener("click", function () { moveSelectionToEdge("left"); });
+    els.btnMoveLeft.addEventListener("click", function () { moveSelectionHorizontal(-1); });
+    els.btnMoveUp.addEventListener("click", function () { moveSelectionVertical(-1); });
+    els.btnMoveDown.addEventListener("click", function () { moveSelectionVertical(1); });
+    els.btnMoveRight.addEventListener("click", function () { moveSelectionHorizontal(1); });
+    els.btnMoveEnd.addEventListener("click", function () { moveSelectionToEdge("right"); });
+    els.btnSelClear.addEventListener("click", clearSelection);
 
     els.inspOpenLens.addEventListener("click", function () {
       if (!state.selected) return;
@@ -1249,29 +1863,13 @@
         indication: "",
         anticircle: ""
       });
-      state.selected = { rowIdx: r, keyIdx: k + 1 };
+      setSingleSelection(r, k + 1);
       renderAll();
     });
 
-    els.inspDelKey.addEventListener("click", function () {
-      if (!state.selected) return;
-      var r = state.selected.rowIdx;
-      var k = state.selected.keyIdx;
-      if (state.model.rows.length === 1 && state.model.rows[0].keys.length <= 1) {
-        setStatus("Cannot delete the last remaining key on the layout.", "err");
-        return;
-      }
-      pushUndo();
-      state.model.rows[r].keys.splice(k, 1);
-      if (state.model.rows[r].keys.length === 0) {
-        state.model.rows.splice(r, 1);
-      }
-      state.selected = null;
-      renderAll();
-      setStatus("Deleted key.", "ok");
-    });
+    els.inspDelKey.addEventListener("click", deleteSelectedKeys);
 
-    els.lensClose.addEventListener("click", closeLens);
+    els.lensClose.addEventListener("click", function () { closeLens(false); });
 
     // XML Modal
     els.btnXml.addEventListener("click", function () {
@@ -1338,6 +1936,9 @@
       } catch (e) {
         setStatus(e.message, "err");
       }
+    },
+    onTestModeChanged: function (active) {
+      document.body.classList.toggle("test-mode", !!active);
     }
   };
 
@@ -1352,6 +1953,7 @@
       btnImportXml: byId("btn-import-xml"),
       btnExportXml: byId("btn-export-xml"),
       metaName: byId("meta-name"),
+      metaWidth: byId("meta-width"),
       metaScript: byId("meta-script"),
       metaBottomRow: byId("meta-bottom-row"),
       metaEmbeddedNum: byId("meta-embedded-num"),
@@ -1360,7 +1962,18 @@
       statusBar: byId("status-bar"),
       keyboardFrame: byId("keyboard-frame"),
       inspectorEmpty: byId("inspector-empty"),
+      inspEmptyMulti: byId("insp-empty-multi"),
       inspectorControls: byId("inspector-controls"),
+      inspSingleProps: byId("insp-single-props"),
+      btnMultiSelect: byId("btn-multi-select"),
+      btnSelCol: byId("btn-sel-col"),
+      btnMoveStart: byId("btn-move-start"),
+      btnMoveLeft: byId("btn-move-left"),
+      btnMoveUp: byId("btn-move-up"),
+      btnMoveDown: byId("btn-move-down"),
+      btnMoveRight: byId("btn-move-right"),
+      btnMoveEnd: byId("btn-move-end"),
+      btnSelClear: byId("btn-sel-clear"),
       inspPosLabel: byId("insp-pos-label"),
       inspWidth: byId("insp-width"),
       inspShift: byId("insp-shift"),

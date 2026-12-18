@@ -317,6 +317,64 @@
     '  </row>\n' +
     '</keyboard>\n';
 
+  var PRESET_QWERTY_LNUM =
+    '<?xml version="1.0" encoding="utf-8"?>\n' +
+    '<keyboard name="QWERTY (US) lnum" script="latin" bottom_row="false" embedded_number_row="true">\n' +
+    '  <row>\n' +
+    '    <key width="1.2" role="action" c="7"/>\n' +
+    '    <key width="1.2" role="action" c="8"/>\n' +
+    '    <key width="1.2" role="action" c="9"/>\n' +
+    '    <key c="q" ne="1" se="loc esc"/>\n' +
+    '    <key c="w" nw="~" ne="2" sw="\\@"/>\n' +
+    '    <key c="e" nw="!" ne="3" sw="\\#" se="loc €"/>\n' +
+    '    <key c="r" ne="4" sw="$"/>\n' +
+    '    <key c="t" ne="5" sw="%"/>\n' +
+    '    <key c="y" ne="6" sw="^"/>\n' +
+    '    <key c="u" ne="7" sw="&amp;"/>\n' +
+    '    <key c="i" ne="8" sw="*"/>\n' +
+    '    <key c="o" ne="9" sw="(" se=")"/>\n' +
+    '    <key c="p" ne="0"/>\n' +
+    '  </row>\n' +
+    '  <row>\n' +
+    '    <key width="1.2" role="action" c="4"/>\n' +
+    '    <key width="1.2" role="action" c="5"/>\n' +
+    '    <key width="1.2" role="action" c="6"/>\n' +
+    '    <key shift="0.5" c="a" nw="loc tab" ne="`"/>\n' +
+    '    <key c="s" ne="loc §" sw="loc ß"/>\n' +
+    '    <key c="d"/>\n' +
+    '    <key c="f"/>\n' +
+    '    <key c="g" ne="-" sw="_"/>\n' +
+    '    <key c="h" ne="=" sw="+"/>\n' +
+    '    <key c="j" se="}" sw="{"/>\n' +
+    '    <key c="k" sw="[" se="]"/>\n' +
+    '    <key c="l" ne="|" sw="\\\\"/>\n' +
+    '  </row>\n' +
+    '  <row>\n' +
+    '    <key width="1.2" role="action" c="1"/>\n' +
+    '    <key width="1.2" role="action" c="2"/>\n' +
+    '    <key width="1.2" role="action" c="3"/>\n' +
+    '    <key width="1.5" role="action" c="shift" ne="loc capslock"/>\n' +
+    '    <key c="z"/>\n' +
+    '    <key c="x" ne="loc †"/>\n' +
+    '    <key c="c" ne="&lt;" sw="."/>\n' +
+    '    <key c="v" ne="&gt;" sw=","/>\n' +
+    '    <key c="b" ne="\\?" sw="/"/>\n' +
+    '    <key c="n" ne=":" sw=";"/>\n' +
+    '    <key c="m" ne="&quot;" sw="\'"/>\n' +
+    '    <key width="1.5" role="action" c="backspace" ne="delete"/>\n' +
+    '  </row>\n' +
+    '  <row height="0.95">\n' +
+    '    <key width="1.2" role="action" c="0"/>\n' +
+    '    <key width="1.2" role="action" c="."/>\n' +
+    '    <key width="1.2" role="action" c="="/>\n' +
+    '    <key width="1.6" role="action" c="ctrl" nw="loc switch_greekmath" ne="loc meta" sw="loc switch_clipboard" se="switch_numeric"/>\n' +
+    '    <key width="1.2" role="action" c="fn" nw="loc alt" ne="loc change_method" sw="switch_emoji" se="config"/>\n' +
+    '    <key width="4" role="space_bar" c="space" n="switch_forward" s="switch_backward" w="cursor_left" e="cursor_right"/>\n' +
+    '    <key width="1.2" role="action" c="loc compose" n="up" e="right" w="left" s="down" nw="loc home" ne="loc page_up" sw="loc end" se="loc page_down"/>\n' +
+    '    <key width="2" role="action" c="enter" nw="loc voice_typing" ne="action"/>\n' +
+    '  </row>\n' +
+    '</keyboard>\n';
+
   var PRESET_BLANK =
     '<?xml version="1.0" encoding="utf-8"?>\n' +
     '<keyboard name="Custom Blank" script="latin">\n' +
@@ -452,6 +510,7 @@
     GROUPS: CATALOG_GROUPS,
     PRESETS: {
       qwerty: PRESET_QWERTY,
+      qwerty_lnum: PRESET_QWERTY_LNUM,
       blank: PRESET_BLANK,
       desktop104: PRESET_DESKTOP_104
     },

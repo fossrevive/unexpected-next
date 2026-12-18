@@ -18,6 +18,10 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.Toast;
+import androidx.core.graphics.Insets;
+import androidx.core.view.OnApplyWindowInsetsListener;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import java.io.ByteArrayInputStream;
 import org.json.JSONObject;
 
@@ -38,12 +42,14 @@ public class LayoutMakerActivity extends Activity
   private static final int MAX_XML_BYTES = 2 * 1024 * 1024;
 
   private WebView _webView;
+  private View _root;
   private LinearLayout _testBar;
   private EditText _testInput;
 
   private volatile int _targetLayoutIndex = -1;
   private volatile String _initialXml = "";
   private volatile String _pendingExportXml = null;
+  private boolean _testBarVisible = false;
 
   @Override
   protected void onCreate(Bundle savedInstanceState)
@@ -61,6 +67,22 @@ public class LayoutMakerActivity extends Activity
     }
     if (_initialXml.isEmpty())
       _initialXml = readDefaultQwertyXml();
+
+    _root = findViewById(R.id.layout_maker_root);
+    ViewCompat.setOnApplyWindowInsetsListener(_root, new OnApplyWindowInsetsListener()
+    {
+      @Override
+      public WindowInsetsCompat onApplyWindowInsets(View v, WindowInsetsCompat insets)
+      {
+        Insets bars = insets.getInsets(
+            WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+        Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());
+        int bottom = Math.max(bars.bottom, ime.bottom);
+        v.setPadding(bars.left, bars.top, bars.right, bottom);
+        return WindowInsetsCompat.CONSUMED;
+      }
+    });
+    ViewCompat.requestApplyInsets(_root);
 
     _testBar = (LinearLayout)findViewById(R.id.layout_maker_test_bar);
     _testInput = (EditText)findViewById(R.id.layout_maker_test_input);
@@ -124,7 +146,22 @@ public class LayoutMakerActivity extends Activity
         }
         return super.shouldInterceptRequest(view, request);
       }
+      @Override
+      public void onPageFinished(WebView view, String url)
+      {
+        super.onPageFinished(view, url);
+        notifyTestModeChanged(_testBarVisible);
+      }
     });
+  }
+
+  private void notifyTestModeChanged(boolean visible)
+  {
+    if (_webView == null)
+      return;
+    final String jsCall = "window.LayoutMakerHost && window.LayoutMakerHost.onTestModeChanged("
+        + (visible ? "true" : "false") + ");";
+    _webView.evaluateJavascript(jsCall, null);
   }
 
   private static boolean isAllowedAssetUrl(String url)
@@ -151,13 +188,24 @@ public class LayoutMakerActivity extends Activity
 
   private void setTestBarVisible(boolean visible)
   {
+    _testBarVisible = visible;
     _testBar.setVisibility(visible ? View.VISIBLE : View.GONE);
-    InputMethodManager imm = (InputMethodManager)getSystemService(Context.INPUT_METHOD_SERVICE);
+    notifyTestModeChanged(visible);
+    final InputMethodManager imm = (InputMethodManager)getSystemService(Context.INPUT_METHOD_SERVICE);
     if (visible)
     {
-      _testInput.requestFocus();
-      if (imm != null)
-        imm.showSoftInput(_testInput, InputMethodManager.SHOW_IMPLICIT);
+      _testInput.post(new Runnable()
+      {
+        @Override
+        public void run()
+        {
+          if (!_testBarVisible)
+            return;
+          _testInput.requestFocus();
+          if (imm != null)
+            imm.showSoftInput(_testInput, InputMethodManager.SHOW_IMPLICIT);
+        }
+      });
     }
     else
     {
