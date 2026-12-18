@@ -19,6 +19,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: dev-prerelease-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
   build-dev-apk:
     runs-on: ubuntu-latest
@@ -128,7 +132,10 @@ jobs:
               printf '%s\n' "$DBG_KEYSTORE_ASC" > debug.keystore.asc
               if [[ -s debug.keystore.asc ]]; then
                 echo "Restoring debug keystore from DEBUG_KEYSTORE secret"
-                gpg -d --passphrase "debug0" --batch debug.keystore.asc > debug.keystore
+                if ! gpg -d --passphrase "debug0" --batch debug.keystore.asc > debug.keystore || [[ ! -s debug.keystore ]]; then
+                  echo "Warning: failed to decrypt DEBUG_KEYSTORE; falling back to generated debug keystore"
+                  rm -f debug.keystore
+                fi
               fi
             fi
             export DEBUG_KEYSTORE="debug.keystore"
@@ -169,22 +176,47 @@ jobs:
           path: "${{ steps.build.outputs.apk_name }}"
 
       - name: Publish Obtainium GitHub Prerelease
-        uses: softprops/action-gh-release@v2
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: ${{ steps.meta.outputs.release_tag }}
-          target_commitish: ${{ github.sha }}
-          name: "Unexpected Next (Dev) ${{ steps.meta.outputs.release_tag }}"
-          prerelease: true
-          fail_on_unmatched_files: true
-          files: ${{ steps.build.outputs.apk_name }}
-          body: |
-            Unofficial GPL-3.0 fork of [Julow/Unexpected-Keyboard](https://github.com/Julow/Unexpected-Keyboard).
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
+          APK_NAME: ${{ steps.build.outputs.apk_name }}
+          VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          SIGNING_MODE: ${{ steps.build.outputs.signing_mode }}
+        run: |
+          set -euo pipefail
+          NOTES_FILE="${RUNNER_TEMP}/release-notes.md"
+          cat > "$NOTES_FILE" <<EOF
+          Unofficial GPL-3.0 fork of [Julow/Unexpected-Keyboard](https://github.com/Julow/Unexpected-Keyboard).
 
-            - **Package ID:** `io.github.fossrevive.unexpectednext.dev` (installs side-by-side with `juloo.keyboard2`)
-            - **Version:** `${{ steps.meta.outputs.version_name }}` (`versionCode`: `${{ steps.meta.outputs.version_code }}`)
-            - **Signing:** ${{ steps.build.outputs.signing_mode }}
-            - **Commit:** `${{ github.sha }}`
+          - **Package ID:** \`io.github.fossrevive.unexpectednext.dev\` (installs side-by-side with \`juloo.keyboard2\`)
+          - **Version:** \`${VERSION_NAME}\` (\`versionCode\`: \`${VERSION_CODE}\`)
+          - **Signing:** ${SIGNING_MODE}
+          - **Commit:** \`${GITHUB_SHA}\`
 
-            **Obtainium:** Add `https://github.com/fossrevive/unexpected-next` and enable **Include prereleases**.
+          **Obtainium:** Add \`https://github.com/fossrevive/unexpected-next\` and enable **Include prereleases**.
+          EOF
+
+          TITLE="Unexpected Next (Dev) ${RELEASE_TAG}"
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Updating existing prerelease $RELEASE_TAG with --clobber"
+            gh release edit "$RELEASE_TAG" \
+              --prerelease \
+              --title "$TITLE" \
+              --notes-file "$NOTES_FILE"
+            gh release upload "$RELEASE_TAG" "$APK_NAME" --clobber
+          else
+            echo "Creating prerelease $RELEASE_TAG"
+            gh release create "$RELEASE_TAG" "$APK_NAME" \
+              --prerelease \
+              --target "$GITHUB_SHA" \
+              --title "$TITLE" \
+              --notes-file "$NOTES_FILE"
+          fi
+
+          apks_attached=$(gh release view "$RELEASE_TAG" --json assets --jq '[.assets[] | select(.name | endswith(".apk"))] | length')
+          echo "apks_attached=$apks_attached"
+          if [[ "$apks_attached" -lt 1 ]]; then
+            echo "Error: expected >= 1 .apk asset on release $RELEASE_TAG, got $apks_attached" >&2
+            exit 1
+          fi
