@@ -270,7 +270,7 @@
     return lines.join("\n") + "\n";
   }
 
-  // --- Rendering (strictly DOM APIs, zero innerHTML) ---
+  // --- Rendering (strictly safe DOM element and text APIs) ---
 
   function syncMetaInputs() {
     els.metaName.value = state.model.name || "";
