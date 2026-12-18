@@ -2,6 +2,8 @@ package juloo.keyboard2;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.res.Resources;
+import android.content.res.XmlResourceParser;
 import android.net.Uri;
 import android.preference.PreferenceManager;
 import java.io.ByteArrayOutputStream;
@@ -9,17 +11,24 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Date;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TimeZone;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import juloo.keyboard2.prefs.LayoutsPreference;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+import org.xmlpull.v1.XmlPullParser;
 
 /**
  * Pure Java Storage Access Framework (SAF) backup/restore helper for
@@ -30,8 +39,26 @@ public final class SettingsBackup
   public static final String BACKUP_FORMAT = "unexpected-keyboard-next-backup";
   public static final int BACKUP_VERSION = 1;
   private static final int MAX_IMPORT_BYTES = 8 * 1024 * 1024; // 8 MiB safety cap
+  private static final Pattern KEYBOARD_NAME_ATTR =
+      Pattern.compile("(<keyboard\\b[^>]*\\bname=\")([^\"]*)(\")");
 
   private SettingsBackup() {}
+
+  public static final class ActiveKeyboardEntry
+  {
+    public final int index;
+    public final String label;
+    public final String sourceKind;
+    public final String xml;
+
+    public ActiveKeyboardEntry(int index, String label, String sourceKind, String xml)
+    {
+      this.index = index;
+      this.label = label;
+      this.sourceKind = sourceKind;
+      this.xml = xml;
+    }
+  }
 
   public static final class CustomLayoutEntry
   {
@@ -282,6 +309,250 @@ public final class SettingsBackup
   public static List<CustomLayoutEntry> getCustomLayouts(Context ctx)
   {
     return getCustomLayouts(getWritablePrefs(ctx));
+  }
+
+  /** Build a timestamped backup filename: unexpected-keyboard-next-backup_YYYYMMDD_HHMM.json */
+  public static String formatBackupFilename(Date date)
+  {
+    return formatBackupFilename(date, TimeZone.getDefault());
+  }
+
+  public static String formatBackupFilename(Date date, TimeZone tz)
+  {
+    SimpleDateFormat sdf = new SimpleDateFormat("yyyyMMdd_HHmm", Locale.US);
+    sdf.setTimeZone(tz != null ? tz : TimeZone.getDefault());
+    return "unexpected-keyboard-next-backup_" + sdf.format(date != null ? date : new Date()) + ".json";
+  }
+
+  public static String formatBackupFilenameNow()
+  {
+    return formatBackupFilename(new Date());
+  }
+
+  /**
+   * Resolve all currently active/configured keyboard layouts (system, built-in,
+   * and custom) into copyable XML templates so users can start a new custom
+   * layout from any active keyboard without modifying the original.
+   */
+  public static List<ActiveKeyboardEntry> getActiveKeyboardEntries(Context ctx)
+  {
+    SharedPreferences prefs = getWritablePrefs(ctx);
+    Resources res = ctx.getResources();
+    List<LayoutsPreference.Layout> items = LayoutsPreference.load_layout_entries(prefs);
+    List<String> layoutIds = LayoutsPreference.get_layout_names(res);
+    String[] layoutDisplayNames = res.getStringArray(R.array.pref_layout_entries);
+    String systemDisplayPrefix = res.getString(R.string.pref_layout_e_system);
+
+    String systemLayoutName = null;
+    try
+    {
+      DeviceLocales dl = DeviceLocales.load(ctx);
+      if (dl != null && dl.default_ != null)
+        systemLayoutName = dl.default_.default_layout;
+    }
+    catch (Exception _ignored) {}
+
+    List<ActiveKeyboardEntry> result = new ArrayList<ActiveKeyboardEntry>();
+    for (int i = 0; i < items.size(); i++)
+    {
+      LayoutsPreference.Layout item = items.get(i);
+      String label;
+      String kind;
+      String xml = null;
+      if (item instanceof LayoutsPreference.CustomLayout)
+      {
+        LayoutsPreference.CustomLayout cl = (LayoutsPreference.CustomLayout)item;
+        kind = "custom";
+        String name = (cl.parsed != null && cl.parsed.name != null && !cl.parsed.name.trim().isEmpty())
+            ? cl.parsed.name.trim()
+            : ("Custom layout " + (i + 1));
+        label = res.getString(R.string.pref_layouts_item, i + 1, name);
+        xml = cl.xml;
+      }
+      else if (item instanceof LayoutsPreference.NamedLayout)
+      {
+        String lname = ((LayoutsPreference.NamedLayout)item).name;
+        kind = "built-in";
+        int nameIdx = layoutIds.indexOf(lname);
+        String disp = (nameIdx >= 0 && nameIdx < layoutDisplayNames.length)
+            ? layoutDisplayNames[nameIdx]
+            : lname;
+        label = res.getString(R.string.pref_layouts_item, i + 1, disp);
+        int resId = LayoutsPreference.layout_id_of_name(res, lname);
+        if (resId > 0)
+          xml = readXmlResourceSafe(res, resId);
+      }
+      else
+      {
+        kind = "system";
+        int resId = (systemLayoutName != null)
+            ? LayoutsPreference.layout_id_of_name(res, systemLayoutName)
+            : -1;
+        String resolvedName = systemLayoutName;
+        if (resId <= 0)
+        {
+          resId = R.xml.latn_qwerty_us;
+          resolvedName = "latn_qwerty_us";
+        }
+        int nameIdx = layoutIds.indexOf(resolvedName);
+        String disp = (nameIdx >= 0 && nameIdx < layoutDisplayNames.length)
+            ? layoutDisplayNames[nameIdx]
+            : resolvedName;
+        label = res.getString(R.string.pref_layouts_item, i + 1,
+            systemDisplayPrefix + " (" + disp + ")");
+        xml = readXmlResourceSafe(res, resId);
+      }
+
+      if (xml != null && !xml.trim().isEmpty())
+        result.add(new ActiveKeyboardEntry(i, label, kind, xml));
+    }
+    return result;
+  }
+
+  private static String readXmlResourceSafe(Resources res, int resId)
+  {
+    XmlResourceParser parser = null;
+    try
+    {
+      parser = res.getXml(resId);
+      return serializeXmlParser(parser);
+    }
+    catch (Exception _e)
+    {
+      try
+      {
+        if (resId == R.xml.latn_qwerty_us)
+          return Utils.read_all_utf8(res.openRawResource(R.raw.latn_qwerty_us));
+      }
+      catch (Exception _ignored) {}
+      return null;
+    }
+    finally
+    {
+      if (parser != null)
+        parser.close();
+    }
+  }
+
+  /** Serialize an XmlPullParser (e.g. compiled Android res/xml layout) back to UTF-8 XML. */
+  public static String serializeXmlParser(XmlPullParser parser) throws Exception
+  {
+    StringBuilder sb = new StringBuilder();
+    sb.append("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n");
+    int event = parser.getEventType();
+    int depth = 0;
+    boolean tagOpen = false;
+    boolean[] hasTextStack = new boolean[16];
+    while (event != XmlPullParser.END_DOCUMENT)
+    {
+      if (event == XmlPullParser.START_TAG)
+      {
+        if (tagOpen)
+          sb.append(">\n");
+        appendIndent(sb, depth);
+        sb.append('<').append(parser.getName());
+        int attrCount = parser.getAttributeCount();
+        for (int i = 0; i < attrCount; i++)
+        {
+          String attrName = parser.getAttributeName(i);
+          String attrVal = parser.getAttributeValue(i);
+          if (attrName != null && attrVal != null)
+            sb.append(' ').append(attrName).append("=\"").append(escapeXmlAttr(attrVal)).append('"');
+        }
+        if (depth >= hasTextStack.length)
+        {
+          boolean[] grown = new boolean[hasTextStack.length * 2];
+          System.arraycopy(hasTextStack, 0, grown, 0, hasTextStack.length);
+          hasTextStack = grown;
+        }
+        hasTextStack[depth] = false;
+        depth++;
+        tagOpen = true;
+      }
+      else if (event == XmlPullParser.TEXT)
+      {
+        String text = parser.getText();
+        if (text != null && !text.trim().isEmpty())
+        {
+          if (tagOpen)
+          {
+            sb.append('>');
+            tagOpen = false;
+          }
+          if (depth > 0)
+            hasTextStack[depth - 1] = true;
+          sb.append(escapeXmlText(text));
+        }
+      }
+      else if (event == XmlPullParser.END_TAG)
+      {
+        depth = Math.max(0, depth - 1);
+        if (tagOpen)
+        {
+          sb.append("/>\n");
+          tagOpen = false;
+        }
+        else
+        {
+          if (!hasTextStack[depth])
+            appendIndent(sb, depth);
+          sb.append("</").append(parser.getName()).append(">\n");
+        }
+      }
+      event = parser.next();
+    }
+    return sb.toString();
+  }
+
+  private static void appendIndent(StringBuilder sb, int depth)
+  {
+    for (int i = 0; i < depth; i++)
+      sb.append("  ");
+  }
+
+  public static String escapeXmlAttr(String s)
+  {
+    if (s == null)
+      return "";
+    StringBuilder sb = new StringBuilder(s.length());
+    for (int i = 0; i < s.length(); i++)
+    {
+      char ch = s.charAt(i);
+      switch (ch)
+      {
+        case '&': sb.append("&amp;"); break;
+        case '<': sb.append("&lt;"); break;
+        case '>': sb.append("&gt;"); break;
+        case '"': sb.append("&quot;"); break;
+        case '\n': sb.append("&#10;"); break;
+        case '\r': sb.append("&#13;"); break;
+        case '\t': sb.append("&#9;"); break;
+        default: sb.append(ch); break;
+      }
+    }
+    return sb.toString();
+  }
+
+  private static String escapeXmlText(String s)
+  {
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+  }
+
+  /** Append " (copy)" to the root <keyboard name="..."> attribute when cloning an active layout. */
+  public static String appendCopySuffixToLayoutName(String xml)
+  {
+    if (xml == null || xml.isEmpty())
+      return xml;
+    Matcher m = KEYBOARD_NAME_ATTR.matcher(xml);
+    if (!m.find())
+      return xml;
+    String current = m.group(2).trim();
+    if (current.isEmpty())
+      return xml;
+    if (current.toLowerCase(Locale.US).endsWith("(copy)"))
+      return xml;
+    String replacement = Matcher.quoteReplacement(m.group(1) + m.group(2) + " (copy)" + m.group(3));
+    return m.replaceFirst(replacement);
   }
 
   /** Pure-Java filename sanitizer for suggested SAF document filenames. */

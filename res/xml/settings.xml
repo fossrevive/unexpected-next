@@ -27,7 +27,7 @@
   <PreferenceCategory android:title="@string/pref_category_typing">
     <ListPreference android:key="swipe_dist" android:defaultValue="15" android:entries="@array/pref_swipe_dist_entries" android:entryValues="@array/pref_swipe_dist_values" android:title="@string/pref_swipe_dist_title" android:summary="@string/pref_swipe_dist_summary" />
     <ListPreference android:key="circle_sensitivity" android:defaultValue="2" android:entries="@array/pref_circle_sensitivity_entries" android:entryValues="@array/pref_circle_sensitivity_values" android:title="@string/pref_circle_sensitivity_title" android:summary="%s" />
-    <ListPreference android:key="slider_sensitivity" android:defaultValue="30" android:entries="@array/pref_slider_sensitivity_entries" android:entryValues="@array/pref_slider_sensitivity_values" android:title="@string/pref_slider_sensitivity_title" android:summary="%s" />
+    <ListPreference android:key="slider_sensitivity" android:defaultValue="30" android:entries="@array/pref_slider_sensitivity_entries" android:entryValues="@array/pref_slider_sensitivity_values" android:title="@string/pref_slider_sensitivity_title" android:summary="@string/pref_slider_sensitivity_summary" />
     <juloo.keyboard2.prefs.IntSlideBarPreference android:key="longpress_timeout" android:defaultValue="600" min="50" max="2000" android:title="@string/pref_long_timeout_title" android:summary="%sms" />
     <CheckBoxPreference android:key="keyrepeat_enabled" android:defaultValue="true" android:title="@string/pref_keyrepeat_enabled" />
     <juloo.keyboard2.prefs.IntSlideBarPreference android:key="longpress_interval" android:defaultValue="65" min="5" max="100" android:title="@string/pref_long_interval_title" android:summary="%sms" android:dependency="keyrepeat_enabled" />

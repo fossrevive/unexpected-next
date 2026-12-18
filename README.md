@@ -5,10 +5,43 @@
 > - **Repository:** https://github.com/fossrevive/unexpected-next
 > - **Releases:** https://github.com/fossrevive/unexpected-next/releases
 > - **Package ID (Dev):** `io.github.fossrevive.unexpectednext.dev` (app name **Unexpected Next (Dev)** — installs side-by-side with upstream `juloo.keyboard2`)
->
-> **Fork additions (Dev):**
-> - **Settings & Custom Layouts Backup/Import** via Android Storage Access Framework (JSON full bundle + standalone upstream `.xml` layout import/export with XML parse diagnostics).
-> - **Offline Visual Layout Maker** (`WebView` hybrid with strict CSP, zero network fetches, full key catalog, clone-drag, 320ms 3×3 drop lens, reverse drag-out, 2D border/gutter insertion, presets, and undo/redo).
+
+## What This Fork Adds Over Unexpected Keyboard
+
+| Area | Upstream Unexpected Keyboard | Unexpected Next (Dev) |
+| --- | --- | --- |
+| **Settings & Layout Backup** | Manual XML copy/paste only; no full preference export | Android Storage Access Framework (SAF) **`.json` full backup & restore** (zero storage permissions), defaulting to timestamped filenames (`unexpected-keyboard-next-backup_YYYYMMDD_HHMM.json`) so exports never overwrite previous backups |
+| **Standalone Layout XML I/O** | Edit custom XML inline in a text dialog | **Import / export standalone `.xml` layouts** via SAF with strict parse validation (`KeyboardData.load_string_exn`) and explicit error dialogs |
+| **Visual Layout Maker** | External web editor only | **Bundled offline `WebView` visual editor** (`assets/layout_maker/`, strict CSP, zero network fetches) with key catalog, clone-drag, 320ms 3×3 swipe lens, reverse drag-out, 2D border/gutter insertion, multi-select & move cluster controls, presets (`QWERTY (US)`, `QWERTY (US) lnum`, `Blank`, `Full Desktop 104-key`), undo/redo, and a live IME test bar |
+| **Start From Active Keyboards** | Starts custom layout dialog from `latn_qwerty_us` only | **Copy from active keyboard** option in both Settings (**Visual Layout Maker** chooser) and the editor's **Start from...** dropdown — clones any active system, built-in, or custom layout into a new copy (` (copy)`) without modifying the original |
+| **Spacebar Scrolling Clarity** | Setting titled *Space bar slider sensitivity* without explaining usage | Clarified summary directly in **Settings → Typing → Space bar slider sensitivity** and documented gesture/XML configuration below |
+| **Example Layouts** | Built-in `srcs/layouts/` only | Staged custom layout example [`doc/examples/QWERTY_US_lnum.xml`](doc/examples/QWERTY_US_lnum.xml) (QWERTY US with 1.2u left numpad and custom bottom row) |
+| **Distribution & CI** | Upstream F-Droid / Google Play / GitHub | Automated side-by-side **Obtainium dev prereleases** (`v*-dev.*` tags via `.github/workflows/dev_release.yml`) with APK zip-integrity verification |
+
+## Spacebar Scrolling (Cursor Control)
+
+Spacebar cursor scrolling is **built in and enabled by default** — no extra toggle is required when using the standard bottom row (`res/xml/bottom_row.xml` maps `w="cursor_left"` and `e="cursor_right"` on the `role="space_bar"` key):
+
+- **How to use:** Slide left or right on the space bar to move the cursor smoothly character by character. Hold **Ctrl** while sliding for slower word-by-word movement (`0.25×` speed).
+- **How to tune speed:** Open **Settings → Typing → Space bar slider sensitivity** (`slider_sensitivity`):
+  - **Slow** (`60`) — more finger travel per cursor step
+  - **Medium** (`30`, default)
+  - **Fast** (`15`) — fewer pixels per cursor step
+  - You can also adjust the activation threshold via **Settings → Typing → Swiping distance** (`swipe_dist`).
+- **Custom layouts (`bottom_row="false"`):** To keep, reposition, or remove spacebar scrolling in a custom layout, set `w="cursor_left"` and `e="cursor_right"` (or omit them to disable) on your `<key role="space_bar" c="space" .../>` element. Default vertical swipes on the space bar are `n="switch_forward"` and `s="switch_backward"`.
+
+## Naming Note
+
+*Unexpected Next (Dev)* is a temporary development name while evaluating a distinct long-term brand before a stable release. Current candidates under consideration:
+
+- **Unexpected Plus**
+- **KeyForge FOSS**
+- **LayoutLab Keyboard**
+- **GridShift**
+
+## Layout Builder Modularity
+
+The offline Visual Layout Maker adds only **~27.3 KiB compressed** (`assets/layout_maker/` HTML/CSS/JS) plus **~13.6 KiB of Java/XML source** (~30–35 KiB total base APK impact) with zero extra dependencies and zero runtime overhead when closed. For the full evaluation comparing bundled vs. Gradle module vs. separate companion APK, see [`doc/Layout-builder-modularity.md`](doc/Layout-builder-modularity.md).
 
 ## Install via Obtainium (Dev Prereleases)
 

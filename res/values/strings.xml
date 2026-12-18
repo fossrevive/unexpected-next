@@ -103,6 +103,7 @@
     <string name="pref_circle_sensitivity_e_low">Low</string>
     <string name="pref_circle_sensitivity_e_disabled">Disabled</string>
     <string name="pref_slider_sensitivity_title">Space bar slider sensitivity</string>
+    <string name="pref_slider_sensitivity_summary">Cursor scrolling speed when sliding left/right on the space bar (%s)</string>
     <string name="pref_slider_sensitivity_slow">Slow</string>
     <string name="pref_slider_sensitivity_medium">Medium</string>
     <string name="pref_slider_sensitivity_fast">Fast</string>
@@ -174,7 +175,7 @@
     <string name="pref_split_layout_landscape">In landscape orientation</string>
     <string name="pref_split_layout_wide">On wide screens</string>
     <string name="pref_open_layout_maker_title">Visual Layout Maker</string>
-    <string name="pref_open_layout_maker_summary">Design and test custom XML layouts offline</string>
+    <string name="pref_open_layout_maker_summary">Create, copy active, or edit custom XML layouts offline</string>
     <string name="pref_import_layout_xml_title">Import layout (.xml)</string>
     <string name="pref_import_layout_xml_summary">Load an upstream Unexpected Keyboard XML layout</string>
     <string name="pref_export_layout_xml_title">Export custom layout (.xml)</string>
@@ -189,5 +190,8 @@
     <string name="backup_choose_layout_export">Choose custom layout to export</string>
     <string name="backup_choose_layout_edit">Visual Layout Maker</string>
     <string name="backup_create_new_layout">Create new custom layout</string>
+    <string name="backup_copy_active_layout">Copy from active keyboard</string>
+    <string name="backup_choose_active_keyboard">Choose active keyboard to copy</string>
+    <string name="backup_no_active_keyboards">No active keyboards are available to copy.</string>
     <string name="backup_error_title">Import / Export Error</string>
 </resources>

@@ -70,7 +70,7 @@ public class SettingsActivity extends PreferenceActivity
       public void run()
       {
         startCreateDocument(REQ_EXPORT_BACKUP, "application/json",
-            "unexpected-keyboard-next-backup.json");
+            SettingsBackup.formatBackupFilenameNow());
       }
     });
     bindClick("import_settings_json", new Runnable()
@@ -100,15 +100,11 @@ public class SettingsActivity extends PreferenceActivity
   {
     final List<SettingsBackup.CustomLayoutEntry> customLayouts =
         SettingsBackup.getCustomLayouts(this);
-    if (customLayouts.isEmpty())
-    {
-      launchLayoutMaker(-1, null);
-      return;
-    }
-    String[] labels = new String[customLayouts.size() + 1];
+    String[] labels = new String[customLayouts.size() + 2];
     labels[0] = getString(R.string.backup_create_new_layout);
+    labels[1] = getString(R.string.backup_copy_active_layout);
     for (int i = 0; i < customLayouts.size(); i++)
-      labels[i + 1] = "Edit: " + customLayouts.get(i).name;
+      labels[i + 2] = "Edit: " + customLayouts.get(i).name;
 
     new AlertDialog.Builder(this)
       .setTitle(R.string.backup_choose_layout_edit)
@@ -119,11 +115,43 @@ public class SettingsActivity extends PreferenceActivity
         {
           if (which == 0)
             launchLayoutMaker(-1, null);
+          else if (which == 1)
+            openCopyFromActiveKeyboardChooser();
           else
           {
-            SettingsBackup.CustomLayoutEntry entry = customLayouts.get(which - 1);
+            SettingsBackup.CustomLayoutEntry entry = customLayouts.get(which - 2);
             launchLayoutMaker(entry.index, entry.xml);
           }
+        }
+      })
+      .setNegativeButton(android.R.string.cancel, null)
+      .show();
+  }
+
+  private void openCopyFromActiveKeyboardChooser()
+  {
+    final List<SettingsBackup.ActiveKeyboardEntry> active =
+        SettingsBackup.getActiveKeyboardEntries(this);
+    if (active.isEmpty())
+    {
+      showMessageDialog(getString(R.string.backup_copy_active_layout),
+          getString(R.string.backup_no_active_keyboards));
+      return;
+    }
+    String[] labels = new String[active.size()];
+    for (int i = 0; i < active.size(); i++)
+      labels[i] = active.get(i).label;
+
+    new AlertDialog.Builder(this)
+      .setTitle(R.string.backup_choose_active_keyboard)
+      .setItems(labels, new DialogInterface.OnClickListener()
+      {
+        @Override
+        public void onClick(DialogInterface _dialog, int which)
+        {
+          SettingsBackup.ActiveKeyboardEntry entry = active.get(which);
+          String copiedXml = SettingsBackup.appendCopySuffixToLayoutName(entry.xml);
+          launchLayoutMaker(-1, copiedXml);
         }
       })
       .setNegativeButton(android.R.string.cancel, null)

@@ -23,6 +23,8 @@ import androidx.core.view.OnApplyWindowInsetsListener;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import java.io.ByteArrayInputStream;
+import java.util.List;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
@@ -346,6 +348,63 @@ public class LayoutMakerActivity extends Activity
           setTestBarVisible(show);
         }
       });
+    }
+
+    @JavascriptInterface
+    public String getActiveKeyboards()
+    {
+      JSONArray arr = new JSONArray();
+      try
+      {
+        List<SettingsBackup.ActiveKeyboardEntry> entries =
+            SettingsBackup.getActiveKeyboardEntries(LayoutMakerActivity.this);
+        for (SettingsBackup.ActiveKeyboardEntry entry : entries)
+        {
+          JSONObject obj = new JSONObject();
+          obj.put("index", entry.index);
+          obj.put("label", entry.label);
+          obj.put("kind", entry.sourceKind);
+          arr.put(obj);
+        }
+      }
+      catch (Exception _ignored) {}
+      return arr.toString();
+    }
+
+    @JavascriptInterface
+    public String getActiveKeyboardXml(int activeIndex)
+    {
+      JSONObject res = new JSONObject();
+      try
+      {
+        List<SettingsBackup.ActiveKeyboardEntry> entries =
+            SettingsBackup.getActiveKeyboardEntries(LayoutMakerActivity.this);
+        for (SettingsBackup.ActiveKeyboardEntry entry : entries)
+        {
+          if (entry.index == activeIndex)
+          {
+            String xml = (_targetLayoutIndex < 0)
+                ? SettingsBackup.appendCopySuffixToLayoutName(entry.xml)
+                : entry.xml;
+            res.put("ok", true);
+            res.put("label", entry.label);
+            res.put("xml", xml);
+            return res.toString();
+          }
+        }
+        res.put("ok", false);
+        res.put("error", "Active keyboard #" + (activeIndex + 1) + " is no longer available.");
+      }
+      catch (Exception e)
+      {
+        try
+        {
+          res.put("ok", false);
+          res.put("error", e.getMessage() != null ? e.getMessage() : e.toString());
+        }
+        catch (Exception _ignored) {}
+      }
+      return res.toString();
     }
 
     @JavascriptInterface

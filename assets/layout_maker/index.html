@@ -66,12 +66,15 @@
           <span>Locale keys</span>
         </label>
         <div class="preset-group">
-          <select id="preset-select" aria-label="Presets">
-            <option value="">Presets...</option>
-            <option value="qwerty">QWERTY (US)</option>
-            <option value="qwerty_lnum">QWERTY (US) lnum</option>
-            <option value="blank">Blank</option>
-            <option value="desktop104">Full Desktop (104-key)</option>
+          <select id="preset-select" aria-label="Start from preset or active keyboard">
+            <option value="">Start from...</option>
+            <optgroup label="Presets">
+              <option value="qwerty">QWERTY (US)</option>
+              <option value="qwerty_lnum">QWERTY (US) lnum</option>
+              <option value="blank">Blank</option>
+              <option value="desktop104">Full Desktop (104-key)</option>
+            </optgroup>
+            <optgroup id="active-keyboards-group" label="Copy from active keyboards"></optgroup>
           </select>
           <button id="btn-import-xml" class="btn btn-ghost btn-sm" type="button">Import .xml</button>
           <button id="btn-export-xml" class="btn btn-ghost btn-sm" type="button">Export .xml</button>

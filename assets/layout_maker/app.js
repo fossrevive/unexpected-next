@@ -1727,7 +1727,28 @@
     els.presetSelect.addEventListener("change", function () {
       var val = els.presetSelect.value;
       els.presetSelect.value = "";
-      if (!val || !window.LayoutCatalog.PRESETS[val]) return;
+      if (!val) return;
+      if (val.indexOf("active:") === 0) {
+        if (!hasBridge() || typeof window.AndroidBridge.getActiveKeyboardXml !== "function") {
+          setStatus("Copy from active keyboards is available in the Android app.", "err");
+          return;
+        }
+        var idx = parseInt(val.slice("active:".length), 10);
+        if (isNaN(idx)) return;
+        try {
+          var raw = window.AndroidBridge.getActiveKeyboardXml(idx);
+          var res = JSON.parse(raw);
+          if (!res || !res.ok || !res.xml) {
+            setStatus((res && res.error) ? res.error : "Could not copy active keyboard.", "err");
+            return;
+          }
+          loadXmlIntoEditor(res.xml, true, "Copied from active keyboard: " + (res.label || ("#" + (idx + 1))) + ".");
+        } catch (e) {
+          setStatus("Could not copy active keyboard: " + e.message, "err");
+        }
+        return;
+      }
+      if (!window.LayoutCatalog.PRESETS[val]) return;
       loadXmlIntoEditor(window.LayoutCatalog.PRESETS[val], true, "Loaded preset: " + val + ".");
     });
 
@@ -1942,6 +1963,35 @@
     }
   };
 
+  function populateActiveKeyboardsOptionGroup() {
+    if (!els.activeKeyboardsGroup) return;
+    while (els.activeKeyboardsGroup.firstChild) {
+      els.activeKeyboardsGroup.removeChild(els.activeKeyboardsGroup.firstChild);
+    }
+    if (!hasBridge() || typeof window.AndroidBridge.getActiveKeyboards !== "function") {
+      els.activeKeyboardsGroup.hidden = true;
+      return;
+    }
+    try {
+      var raw = window.AndroidBridge.getActiveKeyboards();
+      var list = JSON.parse(raw || "[]");
+      if (!Array.isArray(list) || list.length === 0) {
+        els.activeKeyboardsGroup.hidden = true;
+        return;
+      }
+      els.activeKeyboardsGroup.hidden = false;
+      for (var i = 0; i < list.length; i++) {
+        var item = list[i];
+        var opt = document.createElement("option");
+        opt.value = "active:" + item.index;
+        opt.textContent = "Copy " + (item.label || ("Layout " + (item.index + 1)));
+        els.activeKeyboardsGroup.appendChild(opt);
+      }
+    } catch (_e) {
+      els.activeKeyboardsGroup.hidden = true;
+    }
+  }
+
   function init() {
     els = {
       btnClose: byId("btn-close"),
@@ -1959,6 +2009,7 @@
       metaEmbeddedNum: byId("meta-embedded-num"),
       metaLocaleExtra: byId("meta-locale-extra"),
       presetSelect: byId("preset-select"),
+      activeKeyboardsGroup: byId("active-keyboards-group"),
       statusBar: byId("status-bar"),
       keyboardFrame: byId("keyboard-frame"),
       inspectorEmpty: byId("inspector-empty"),
@@ -2009,6 +2060,7 @@
     renderCatalogTabs();
     renderCatalogGrid();
     wireControls();
+    populateActiveKeyboardsOptionGroup();
 
     var initialXml = window.LayoutCatalog.PRESETS.qwerty;
     if (hasBridge()) {
