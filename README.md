@@ -1,14 +1,30 @@
-# Unexpected Keyboard Next (Dev)
+# Unexpected Next (Dev)
 
-> **Unofficial GPL-3.0 Fork Notice:** **Unexpected Keyboard Next** is an independent, unofficial fork of [Julow/Unexpected-Keyboard](https://github.com/Julow/Unexpected-Keyboard) (original work by Jules / Julow and upstream contributors). It is not affiliated with, endorsed by, or maintained by the upstream project. All upstream copyright notices and the [GNU General Public License v3.0](LICENSE) are preserved.
+> **Unofficial GPL-3.0 Fork Notice:** **Unexpected Next** is an independent, unofficial fork of [Julow/Unexpected-Keyboard](https://github.com/Julow/Unexpected-Keyboard) (original work by Jules / Julow and upstream contributors). It is not affiliated with, endorsed by, or maintained by the upstream project. All upstream copyright notices and the [GNU General Public License v3.0](LICENSE) are preserved.
 >
-> Dev builds use package ID `io.github.fossrevive.unexpectednext.dev` and app name **Unexpected Keyboard Next (Dev)** so they install cleanly side-by-side with upstream `juloo.keyboard2`.
+> - **Repository:** https://github.com/fossrevive/unexpected-next
+> - **Releases:** https://github.com/fossrevive/unexpected-next/releases
+> - **Package ID (Dev):** `io.github.fossrevive.unexpectednext.dev` (app name **Unexpected Next (Dev)** — installs side-by-side with upstream `juloo.keyboard2`)
 >
 > **Fork additions (Dev):**
 > - **Settings & Custom Layouts Backup/Import** via Android Storage Access Framework (JSON full bundle + standalone upstream `.xml` layout import/export with XML parse diagnostics).
 > - **Offline Visual Layout Maker** (`WebView` hybrid with strict CSP, zero network fetches, full key catalog, clone-drag, 320ms 3×3 drop lens, reverse drag-out, 2D border/gutter insertion, presets, and undo/redo).
 
+## Install via Obtainium (Dev Prereleases)
+
+1. Install and open [Obtainium](https://obtainium.imranr.dev/).
+2. Tap **Add App** and enter the repository URL:
+   ```text
+   https://github.com/fossrevive/unexpected-next
+   ```
+3. Under **GitHub** source settings, enable **Include prereleases** (dev tags such as `v0.1.0-dev.1` are published as GitHub prereleases).
+4. Tap **Add**, then **Install**. Obtainium will track future `v*-dev.*` prereleases automatically.
+
+You can also download APKs manually from [GitHub Releases](https://github.com/fossrevive/unexpected-next/releases) and report fork-specific issues on [GitHub Issues](https://github.com/fossrevive/unexpected-next/issues).
+
 ---
+
+*Below is the original upstream README from [Julow/Unexpected-Keyboard](https://github.com/Julow/Unexpected-Keyboard):*
 
 # Unexpected Keyboard [<img src="https://hosted.weblate.org/widget/unexpected-keyboard/svg-badge.svg" alt="État de la traduction" />](https://hosted.weblate.org/engage/unexpected-keyboard/)
 

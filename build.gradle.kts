@@ -12,6 +12,20 @@ dependencies {
   testImplementation("junit:junit:4.13.2")
 }
 
+val resolvedVersionCode = providers.gradleProperty("VERSION_CODE")
+  .orElse(providers.environmentVariable("VERSION_CODE"))
+  .orNull
+  ?.trim()
+  ?.takeIf { it.isNotEmpty() }
+  ?.toInt()
+  ?: 1001
+val resolvedVersionName = providers.gradleProperty("VERSION_NAME")
+  .orElse(providers.environmentVariable("VERSION_NAME"))
+  .orNull
+  ?.trim()
+  ?.takeIf { it.isNotEmpty() }
+  ?: "0.1.0-dev.1"
+
 android {
   namespace = "juloo.keyboard2"
   compileSdkVersion = "android-36"
@@ -20,8 +34,8 @@ android {
     applicationId = "io.github.fossrevive.unexpectednext.dev"
     minSdk = 21
     targetSdk { version = release(36) }
-    versionCode = 58
-    versionName = "2.2.1"
+    versionCode = resolvedVersionCode
+    versionName = resolvedVersionName
     vectorDrawables.generatedDensities() // Reproducibility
   }
 
@@ -50,14 +64,14 @@ android {
     // can be uploaded to GitHub secrets by following instructions in CONTRIBUTING.md
     // in order to always receive correctly signed debug APKs from the CI.
     named("debug") {
-      storeFile = file(System.getenv("DEBUG_KEYSTORE") ?: "debug.keystore")
-      storePassword = System.getenv("DEBUG_KEYSTORE_PASSWORD") ?: "debug0"
-      keyAlias = System.getenv("DEBUG_KEY_ALIAS") ?: "debug"
-      keyPassword = System.getenv("DEBUG_KEY_PASSWORD") ?: "debug0"
+      storeFile = file(System.getenv("DEBUG_KEYSTORE")?.takeIf { it.isNotBlank() } ?: "debug.keystore")
+      storePassword = System.getenv("DEBUG_KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() } ?: "debug0"
+      keyAlias = System.getenv("DEBUG_KEY_ALIAS")?.takeIf { it.isNotBlank() } ?: "debug"
+      keyPassword = System.getenv("DEBUG_KEY_PASSWORD")?.takeIf { it.isNotBlank() } ?: "debug0"
     }
 
     create("release") {
-      val ks = System.getenv("RELEASE_KEYSTORE")
+      val ks = System.getenv("RELEASE_KEYSTORE")?.takeIf { it.isNotBlank() }
       if (ks != null) {
         storeFile = file(ks)
         storePassword = System.getenv("RELEASE_KEYSTORE_PASSWORD")

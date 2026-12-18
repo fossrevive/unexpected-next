@@ -6,9 +6,14 @@ on:
       tag:
         description: "Prerelease tag for Obtainium dev tracking"
         required: false
-        default: "dev-latest"
+        default: "v0.1.0-dev.1"
+      version_code:
+        description: "Optional monotonic Android versionCode override"
+        required: false
+        default: ""
   push:
     tags:
+      - "v*-dev.*"
       - "dev-*"
 
 permissions:
@@ -23,15 +28,10 @@ jobs:
         with:
           submodules: true
 
-      - name: Restore debug keystore from GitHub Secrets
-        run: |
-          if [[ -n "${{ secrets.DEBUG_KEYSTORE }}" ]]; then
-            echo "${{ secrets.DEBUG_KEYSTORE }}" > "debug.keystore.asc"
-            if [[ -s "debug.keystore.asc" ]]; then
-              echo "Restoring debug keystore from GitHub secrets"
-              gpg -d --passphrase "debug0" --batch "debug.keystore.asc" > "debug.keystore"
-            fi
-          fi
+      - name: Set up Python 3
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v6
@@ -44,54 +44,147 @@ jobs:
         with:
           gradle-version: 8.14.4
 
+      - name: Ensure Android SDK licenses accepted
+        run: |
+          if [[ -n "${ANDROID_HOME:-}" && -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          fi
+
+      - name: Resolve release tag and monotonic version metadata
+        id: meta
+        run: |
+          if [[ "${{ github.ref_type }}" == "tag" ]]; then
+            RELEASE_TAG="${{ github.ref_name }}"
+          else
+            RELEASE_TAG="${{ inputs.tag }}"
+          fi
+          if [[ -z "$RELEASE_TAG" ]]; then
+            RELEASE_TAG="v0.1.0-dev.1"
+          fi
+
+          if [[ "$RELEASE_TAG" =~ ^v?([0-9]+)\.([0-9]+)\.([0-9]+)-dev\.([0-9]+)$ ]]; then
+            VERSION_NAME="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}-dev.${BASH_REMATCH[4]}"
+            VERSION_CODE=$(( 1000 + 10#${BASH_REMATCH[1]} * 1000000 + 10#${BASH_REMATCH[2]} * 10000 + 10#${BASH_REMATCH[3]} * 100 + 10#${BASH_REMATCH[4]} ))
+          elif [[ "$RELEASE_TAG" =~ ^v?([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            VERSION_NAME="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
+            VERSION_CODE=$(( 1000 + 10#${BASH_REMATCH[1]} * 1000000 + 10#${BASH_REMATCH[2]} * 10000 + 10#${BASH_REMATCH[3]} * 100 ))
+          else
+            VERSION_NAME="${RELEASE_TAG#v}"
+            VERSION_CODE=$(( 1000 + ${GITHUB_RUN_NUMBER:-1} ))
+          fi
+
+          INPUT_CODE="${{ inputs.version_code }}"
+          if [[ -n "$INPUT_CODE" ]]; then
+            if ! [[ "$INPUT_CODE" =~ ^[0-9]+$ ]]; then
+              echo "Error: version_code must be a positive integer, got '$INPUT_CODE'" >&2
+              exit 1
+            fi
+            VERSION_CODE="$INPUT_CODE"
+          fi
+
+          echo "Resolved RELEASE_TAG=$RELEASE_TAG VERSION_NAME=$VERSION_NAME VERSION_CODE=$VERSION_CODE"
+          {
+            echo "release_tag=$RELEASE_TAG"
+            echo "version_name=$VERSION_NAME"
+            echo "version_code=$VERSION_CODE"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Run unit tests
-        run: gradle test
+        run: gradle test -PVERSION_CODE="${{ steps.meta.outputs.version_code }}" -PVERSION_NAME="${{ steps.meta.outputs.version_name }}"
 
       - name: Verify generated files are up to date
         run: git diff --name-only --exit-code
 
-      - name: Build Dev APK
-        run: gradle assembleDebug
+      - name: Build signed APK (release secrets if present, else debug-signed)
+        id: build
         env:
-          DEBUG_KEYSTORE: "debug.keystore"
-          DEBUG_KEYSTORE_PASSWORD: debug0
-          DEBUG_KEY_ALIAS: debug
-          DEBUG_KEY_PASSWORD: debug0
-
-      - name: Prepare Obtainium APK asset
-        id: apk
+          REL_KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE || secrets.RELEASE_KEYSTORE_BASE64 }}
+          REL_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          REL_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          REL_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          DBG_KEYSTORE_ASC: ${{ secrets.DEBUG_KEYSTORE }}
+          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          VERSION_NAME: ${{ steps.meta.outputs.version_name }}
         run: |
-          APK_SRC=$(ls build/outputs/apk/debug/*.apk | head -n 1)
-          if [[ -z "$APK_SRC" || ! -f "$APK_SRC" ]]; then
-            echo "Error: debug APK not found" >&2
+          set -euo pipefail
+          if [[ -n "$REL_KEYSTORE_B64" && -n "$REL_KEYSTORE_PASSWORD" && -n "$REL_KEY_ALIAS" && -n "$REL_KEY_PASSWORD" ]]; then
+            echo "Using release signing keystore from GitHub Secrets"
+            if [[ "$REL_KEYSTORE_B64" == *"BEGIN PGP MESSAGE"* ]]; then
+              printf '%s\n' "$REL_KEYSTORE_B64" | gpg -d --passphrase "$REL_KEYSTORE_PASSWORD" --batch > release.keystore
+            else
+              printf '%s' "$REL_KEYSTORE_B64" | tr -d '\n\r ' | base64 --decode > release.keystore
+            fi
+            test -s release.keystore
+            export RELEASE_KEYSTORE="$(pwd)/release.keystore"
+            export RELEASE_KEYSTORE_PASSWORD="$REL_KEYSTORE_PASSWORD"
+            export RELEASE_KEY_ALIAS="$REL_KEY_ALIAS"
+            export RELEASE_KEY_PASSWORD="$REL_KEY_PASSWORD"
+            gradle assembleRelease -PVERSION_CODE="$VERSION_CODE" -PVERSION_NAME="$VERSION_NAME"
+            APK_SRC=$(find build/outputs/apk/release -maxdepth 2 -type f -name '*.apk' ! -name '*-unsigned.apk' | head -n 1)
+            SIGNING_MODE="release-signed (secrets)"
+          else
+            echo "No release keystore secrets detected; building installable debug-signed APK"
+            if [[ -n "$DBG_KEYSTORE_ASC" ]]; then
+              printf '%s\n' "$DBG_KEYSTORE_ASC" > debug.keystore.asc
+              if [[ -s debug.keystore.asc ]]; then
+                echo "Restoring debug keystore from DEBUG_KEYSTORE secret"
+                gpg -d --passphrase "debug0" --batch debug.keystore.asc > debug.keystore
+              fi
+            fi
+            export DEBUG_KEYSTORE="debug.keystore"
+            export DEBUG_KEYSTORE_PASSWORD="debug0"
+            export DEBUG_KEY_ALIAS="debug"
+            export DEBUG_KEY_PASSWORD="debug0"
+            gradle assembleDebug -PVERSION_CODE="$VERSION_CODE" -PVERSION_NAME="$VERSION_NAME"
+            APK_SRC=$(find build/outputs/apk/debug -maxdepth 2 -type f -name '*.apk' ! -name '*-unsigned.apk' | head -n 1)
+            SIGNING_MODE="debug-signed (dev)"
+          fi
+
+          if [[ -z "${APK_SRC:-}" || ! -s "$APK_SRC" ]]; then
+            echo "Error: signed APK output not found" >&2
             exit 1
           fi
-          if [[ "${{ github.ref_type }}" == "tag" ]]; then
-            TAG="${{ github.ref_name }}"
-          else
-            TAG="${{ inputs.tag || 'dev-latest' }}"
-          fi
-          APK_NAME="unexpected-keyboard-next-${TAG}.apk"
+
+          RELEASE_TAG="${{ steps.meta.outputs.release_tag }}"
+          APK_NAME="unexpected-next-${RELEASE_TAG}.apk"
           cp "$APK_SRC" "$APK_NAME"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
+
+          apk_count=$(find . -maxdepth 1 -type f -name "$APK_NAME" -size +0c | wc -l | tr -d ' ')
+          echo "apk_count=$apk_count ($APK_NAME)"
+          if [[ "$apk_count" -le 0 ]]; then
+            echo "Error: apk_count=$apk_count (expected > 0)" >&2
+            exit 1
+          fi
+
+          {
+            echo "apk_name=$APK_NAME"
+            echo "apk_count=$apk_count"
+            echo "signing_mode=$SIGNING_MODE"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Upload APK workflow artifact
         uses: actions/upload-artifact@v7
         with:
-          name: "Unexpected-Keyboard-Next-Dev-${{ github.sha }}"
-          path: "${{ steps.apk.outputs.apk_name }}"
+          name: "Unexpected-Next-Dev-${{ steps.meta.outputs.release_tag }}"
+          path: "${{ steps.build.outputs.apk_name }}"
 
       - name: Publish Obtainium GitHub Prerelease
+        uses: softprops/action-gh-release@v2
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          TAG="${{ steps.apk.outputs.tag }}"
-          APK="${{ steps.apk.outputs.apk_name }}"
-          NOTES="Automated dev prerelease for Obtainium tracking (applicationId: io.github.fossrevive.unexpectednext.dev, commit: ${GITHUB_SHA})."
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$APK" --clobber
-            gh release edit "$TAG" --prerelease --title "Unexpected Keyboard Next Dev ($TAG)" --notes "$NOTES"
-          else
-            gh release create "$TAG" "$APK" --prerelease --target "$GITHUB_SHA" --title "Unexpected Keyboard Next Dev ($TAG)" --notes "$NOTES"
-          fi
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ steps.meta.outputs.release_tag }}
+          target_commitish: ${{ github.sha }}
+          name: "Unexpected Next (Dev) ${{ steps.meta.outputs.release_tag }}"
+          prerelease: true
+          fail_on_unmatched_files: true
+          files: ${{ steps.build.outputs.apk_name }}
+          body: |
+            Unofficial GPL-3.0 fork of [Julow/Unexpected-Keyboard](https://github.com/Julow/Unexpected-Keyboard).
+
+            - **Package ID:** `io.github.fossrevive.unexpectednext.dev` (installs side-by-side with `juloo.keyboard2`)
+            - **Version:** `${{ steps.meta.outputs.version_name }}` (`versionCode`: `${{ steps.meta.outputs.version_code }}`)
+            - **Signing:** ${{ steps.build.outputs.signing_mode }}
+            - **Commit:** `${{ github.sha }}`
+
+            **Obtainium:** Add `https://github.com/fossrevive/unexpected-next` and enable **Include prereleases**.
