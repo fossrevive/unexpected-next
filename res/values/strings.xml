@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name_release">Unexpected Keyboard</string>
-    <string name="app_name_debug">Unexpected Keyboard (Debug)</string>
+    <string name="app_name_release">Unexpected Keyboard Next (Dev)</string>
+    <string name="app_name_debug">Unexpected Keyboard Next (Dev)</string>
     <string name="short_description">Lightweight and privacy-conscious virtual keyboard for Android.</string>
     <string name="store_description">The main feature is that you can type more characters by swiping the keys towards the corners.\n\nThis application was originally designed for programmers using Termux.\nNow perfect for everyday use.\n\nThis application contains no ads and is Open Source.</string>
     <string name="pref_portrait">In portrait mode</string>
@@ -173,4 +173,21 @@
     <string name="pref_split_layout_never">Never</string>
     <string name="pref_split_layout_landscape">In landscape orientation</string>
     <string name="pref_split_layout_wide">On wide screens</string>
+    <string name="pref_open_layout_maker_title">Visual Layout Maker</string>
+    <string name="pref_open_layout_maker_summary">Design and test custom XML layouts offline</string>
+    <string name="pref_import_layout_xml_title">Import layout (.xml)</string>
+    <string name="pref_import_layout_xml_summary">Load an upstream Unexpected Keyboard XML layout</string>
+    <string name="pref_export_layout_xml_title">Export custom layout (.xml)</string>
+    <string name="pref_export_layout_xml_summary">Save a custom layout as standalone XML</string>
+    <string name="pref_category_backup">Backup &amp; Restore</string>
+    <string name="pref_export_settings_json_title">Export settings &amp; layouts (.json)</string>
+    <string name="pref_export_settings_json_summary">Save all preferences and custom XML layouts</string>
+    <string name="pref_import_settings_json_title">Import settings &amp; layouts (.json)</string>
+    <string name="pref_import_settings_json_summary">Restore preferences and custom layouts from backup</string>
+    <string name="layout_maker_title">Visual Layout Maker</string>
+    <string name="backup_no_custom_layouts">No custom layouts are configured yet. Create one in Visual Layout Maker or import an XML layout first.</string>
+    <string name="backup_choose_layout_export">Choose custom layout to export</string>
+    <string name="backup_choose_layout_edit">Visual Layout Maker</string>
+    <string name="backup_create_new_layout">Create new custom layout</string>
+    <string name="backup_error_title">Import / Export Error</string>
 </resources>

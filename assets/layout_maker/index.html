@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none';">
+  <title>Unexpected Keyboard Next — Visual Layout Maker</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="catalog.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top toolbar -->
+    <header class="toolbar">
+      <div class="toolbar-row">
+        <div class="brand-group">
+          <button id="btn-close" class="btn btn-ghost" type="button" title="Back to Settings">Back</button>
+          <span class="brand-title">Layout Maker</span>
+        </div>
+        <div class="action-group">
+          <button id="btn-undo" class="btn btn-ghost" type="button" disabled>Undo</button>
+          <button id="btn-redo" class="btn btn-ghost" type="button" disabled>Redo</button>
+          <button id="btn-test" class="btn btn-ghost" type="button">Test IME</button>
+          <button id="btn-xml" class="btn btn-ghost" type="button">XML</button>
+          <button id="btn-save" class="btn btn-primary" type="button">Save</button>
+        </div>
+      </div>
+
+      <div class="toolbar-row toolbar-sub">
+        <label class="meta-field">
+          <span>Name</span>
+          <input id="meta-name" type="text" placeholder="My Custom Layout" maxlength="64">
+        </label>
+        <label class="meta-field meta-script">
+          <span>Script</span>
+          <select id="meta-script">
+            <option value="latin">latin</option>
+            <option value="arabic">arabic</option>
+            <option value="armenian">armenian</option>
+            <option value="bengali">bengali</option>
+            <option value="cyrillic">cyrillic</option>
+            <option value="devanagari">devanagari</option>
+            <option value="gujarati">gujarati</option>
+            <option value="hangul">hangul</option>
+            <option value="hebrew">hebrew</option>
+            <option value="persian">persian</option>
+            <option value="shavian">shavian</option>
+            <option value="urdu">urdu</option>
+          </select>
+        </label>
+        <label class="meta-check">
+          <input id="meta-bottom-row" type="checkbox" checked>
+          <span>Bottom row</span>
+        </label>
+        <label class="meta-check">
+          <input id="meta-embedded-num" type="checkbox">
+          <span>Num row</span>
+        </label>
+        <label class="meta-check">
+          <input id="meta-locale-extra" type="checkbox" checked>
+          <span>Locale keys</span>
+        </label>
+        <div class="preset-group">
+          <select id="preset-select" aria-label="Presets">
+            <option value="">Presets...</option>
+            <option value="qwerty">QWERTY (US)</option>
+            <option value="blank">Blank</option>
+            <option value="desktop104">Full Desktop (104-key)</option>
+          </select>
+          <button id="btn-import-xml" class="btn btn-ghost btn-sm" type="button">Import .xml</button>
+          <button id="btn-export-xml" class="btn btn-ghost btn-sm" type="button">Export .xml</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Status / validation banner -->
+    <div id="status-bar" class="status-bar status-info" role="status" aria-live="polite">
+      Hold any catalog key to clone-drag; hold 320ms over a canvas key for the 3x3 swipe lens.
+    </div>
+
+    <!-- Visual Keyboard Canvas -->
+    <main class="canvas-stage" id="canvas-stage">
+      <div class="canvas-scroll" id="canvas-scroll">
+        <div class="keyboard-frame" id="keyboard-frame">
+          <!-- Corner expansion handles + rows + elastic gutters rendered via DOM -->
+        </div>
+      </div>
+
+      <!-- Selected Key Inspector strip -->
+      <section class="inspector" id="inspector" aria-label="Key Inspector">
+        <div id="inspector-empty" class="inspector-empty">
+          Tap a key on the canvas to adjust width, shift, role, or edit slots directly.
+        </div>
+        <div id="inspector-controls" class="inspector-controls hidden">
+          <span class="insp-badge" id="insp-pos-label">R1 C1</span>
+          <label class="insp-field">
+            <span>W</span>
+            <input id="insp-width" type="number" step="0.1" min="0.2" max="10">
+          </label>
+          <label class="insp-field">
+            <span>Shift</span>
+            <input id="insp-shift" type="number" step="0.1" min="0" max="10">
+          </label>
+          <label class="insp-field">
+            <span>Role</span>
+            <select id="insp-role">
+              <option value="normal">normal</option>
+              <option value="action">action</option>
+              <option value="space_bar">space_bar</option>
+              <option value="suggestion">suggestion</option>
+            </select>
+          </label>
+          <label class="insp-field insp-wide">
+            <span>Hint</span>
+            <input id="insp-indication" type="text" placeholder="indication" maxlength="12">
+          </label>
+          <label class="insp-field insp-wide">
+            <span>Anticircle</span>
+            <input id="insp-anticircle" type="text" placeholder="key token" maxlength="40">
+          </label>
+          <button id="insp-open-lens" class="btn btn-sm btn-ghost" type="button">Edit 3x3</button>
+          <button id="insp-dup-key" class="btn btn-sm btn-ghost" type="button">+Key</button>
+          <button id="insp-del-key" class="btn btn-sm btn-danger" type="button">Delete Key</button>
+        </div>
+      </section>
+    </main>
+
+    <!-- Source Keyboard Catalog -->
+    <section class="catalog-panel" id="catalog-panel" aria-label="Source Key Catalog">
+      <div class="catalog-tabs" id="catalog-tabs" role="tablist"></div>
+
+      <div class="key-info-banner" id="key-info-banner">
+        <span class="info-glyph" id="info-glyph">?</span>
+        <div class="info-text">
+          <div class="info-title" id="info-title">Tap any key below to see what it is and does</div>
+          <div class="info-desc" id="info-desc">Press and hold a key to clone-drag it onto the keyboard canvas or into a 3x3 swipe corner.</div>
+        </div>
+        <label class="loc-toggle" title="Prefix dragged keys with 'loc ' (hidden unless enabled by language/extra-keys)">
+          <input id="loc-prefix-toggle" type="checkbox">
+          <span>loc</span>
+        </label>
+      </div>
+
+      <div class="catalog-grid" id="catalog-grid"></div>
+    </section>
+  </div>
+
+  <!-- 320ms Hover-Delayed 3x3 Drop / Reverse-Extract Lens -->
+  <div id="drop-lens" class="drop-lens hidden" role="dialog" aria-label="3x3 Key Slot Lens">
+    <div class="lens-header">
+      <span id="lens-title">3x3 Key Slots</span>
+      <button id="lens-close" class="btn btn-sm btn-ghost hidden" type="button">Done</button>
+    </div>
+    <div class="lens-grid" id="lens-grid"></div>
+    <div class="lens-hint" id="lens-hint">Snap to nearest slot and release</div>
+  </div>
+
+  <!-- Floating Clone Ghost -->
+  <div id="drag-ghost" class="drag-ghost hidden" aria-hidden="true">
+    <span class="ghost-label" id="ghost-label"></span>
+    <span class="ghost-token" id="ghost-token"></span>
+  </div>
+
+  <!-- XML Code / Validation Modal -->
+  <div id="xml-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Layout XML Editor">
+    <div class="modal-card">
+      <div class="modal-header">
+        <strong>Upstream Layout XML</strong>
+        <button id="xml-modal-close" class="btn btn-sm btn-ghost" type="button">Close</button>
+      </div>
+      <textarea id="xml-textarea" class="xml-textarea" spellcheck="false"></textarea>
+      <div id="xml-error" class="xml-error hidden"></div>
+      <div class="modal-footer">
+        <button id="xml-validate-btn" class="btn btn-ghost" type="button">Validate</button>
+        <button id="xml-apply-btn" class="btn btn-primary" type="button">Apply XML to Canvas</button>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

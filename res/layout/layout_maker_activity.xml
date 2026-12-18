@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:fitsSystemWindows="true">
+
+  <LinearLayout
+      android:id="@+id/layout_maker_test_bar"
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:orientation="horizontal"
+      android:paddingHorizontal="12dp"
+      android:paddingVertical="8dp"
+      android:gravity="center_vertical"
+      android:visibility="gone">
+
+    <EditText
+        android:id="@+id/layout_maker_test_input"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:hint="Save layout, then tap here to test with keyboard..."
+        android:inputType="textMultiLine"
+        android:maxLines="2"
+        android:importantForAutofill="no"/>
+
+    <Button
+        android:id="@+id/layout_maker_test_close"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Hide"/>
+  </LinearLayout>
+
+  <WebView
+      android:id="@+id/layout_maker_webview"
+      android:layout_width="match_parent"
+      android:layout_height="0dp"
+      android:layout_weight="1"/>
+</LinearLayout>

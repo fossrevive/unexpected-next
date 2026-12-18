@@ -11,6 +11,12 @@ def preferences():
   return [
     Category("pref_category_layout", [
       Custom("juloo.keyboard2.prefs.LayoutsPreference"),
+      Action("open_layout_maker", "pref_open_layout_maker_title",
+             summary="@string/pref_open_layout_maker_summary"),
+      Action("import_layout_xml", "pref_import_layout_xml_title",
+             summary="@string/pref_import_layout_xml_summary"),
+      Action("export_layout_xml", "pref_export_layout_xml_title",
+             summary="@string/pref_export_layout_xml_summary"),
       Screen("pref_extra_keys_title", [
         Category("pref_extra_keys_custom", [
           Custom("juloo.keyboard2.prefs.CustomExtraKeysPreference"),
@@ -191,6 +197,13 @@ def preferences():
       ], default="5", type_=TYPE.int_of_string,
          title="pref_clipboard_history_duration"),
     ]),
+
+    Category("pref_category_backup", [
+      Action("export_settings_json", "pref_export_settings_json_title",
+             summary="@string/pref_export_settings_json_summary"),
+      Action("import_settings_json", "pref_import_settings_json_title",
+             summary="@string/pref_import_settings_json_summary"),
+    ]),
   ]
 
 def bool_value(v): return "true" if v else "false"
@@ -357,6 +370,11 @@ class Enum(One_of):
         super().__init__(key, values, type_=enum_type(key, values), **kw)
 
 class Custom(BasePref): pass
+
+class Action(BasePref):
+    def __init__(self, key, title, summary=None):
+        super().__init__("Preference", attrs={"android:key": key},
+                         title=title, summary=summary)
 
 class Group(BasePref):
     def __init__(self, pref_class, title, children):

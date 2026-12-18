@@ -17,7 +17,7 @@ android {
   compileSdkVersion = "android-36"
 
   defaultConfig {
-    applicationId = "juloo.keyboard2"
+    applicationId = "io.github.fossrevive.unexpectednext.dev"
     minSdk = 21
     targetSdk { version = release(36) }
     versionCode = 58
@@ -75,7 +75,7 @@ android {
         "proguard-rules.pro")
       isShrinkResources = true
       isDebuggable = false
-      resValue("string", "app_name", "@string/app_name_release")
+      resValue("string", "app_name", "@string/app_name_fork_dev")
       signingConfig = signingConfigs["release"]
       isCrunchPngs = false // Reproducibility
     }
@@ -84,8 +84,9 @@ android {
       isMinifyEnabled = false
       isShrinkResources = false
       isDebuggable = true
-      applicationIdSuffix = ".debug"
-      resValue("string", "app_name", "@string/app_name_debug")
+      // Keep applicationId as io.github.fossrevive.unexpectednext.dev (already .dev suffixed)
+      // so Obtainium dev builds install side-by-side with juloo.keyboard2.
+      resValue("string", "app_name", "@string/app_name_fork_dev")
       resValue("bool", "debug_logs", "true")
       signingConfig = signingConfigs["debug"]
     }

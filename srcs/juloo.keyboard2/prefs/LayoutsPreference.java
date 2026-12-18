@@ -82,6 +82,19 @@ public class LayoutsPreference extends ListGroupPreference<LayoutsPreference.Lay
     save_to_preferences(KEY, prefs, items, SERIALIZER);
   }
 
+  /** Load raw layout entries (System, Named, Custom) from preferences. */
+  public static List<Layout> load_layout_entries(SharedPreferences prefs)
+  {
+    List<Layout> loaded = load_from_preferences(KEY, prefs, DEFAULT, SERIALIZER);
+    return (loaded != null) ? new ArrayList<Layout>(loaded) : new ArrayList<Layout>(DEFAULT);
+  }
+
+  /** Persist raw layout entries (System, Named, Custom). Does not call commit/apply. */
+  public static void save_layout_entries(SharedPreferences.Editor prefs, List<Layout> items)
+  {
+    save_to_preferences(KEY, prefs, items, SERIALIZER);
+  }
+
   public static KeyboardData layout_of_string(Resources res, String name)
   {
     int id = layout_id_of_name(res, name);
