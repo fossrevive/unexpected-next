@@ -1,0 +1,243 @@
+name: Beta & Stable Release (Base Package ID)
+
+on:
+  push:
+    tags:
+      - "v*-beta*"
+      - "v[1-9]*.[0-9]*.[0-9]*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build-release-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate manual release tag format
+        id: meta
+        run: |
+          set -euo pipefail
+          RELEASE_TAG="${{ github.ref_name }}"
+          if [[ "$RELEASE_TAG" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)-beta\.([0-9]+)$ ]]; then
+            VERSION_NAME="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}-beta.${BASH_REMATCH[4]}"
+            VERSION_CODE=$(( 1000 + 10#${BASH_REMATCH[1]} * 1000000 + 10#${BASH_REMATCH[2]} * 10000 + 10#${BASH_REMATCH[3]} * 100 + 10#${BASH_REMATCH[4]} ))
+            IS_PRERELEASE="true"
+          elif [[ "$RELEASE_TAG" =~ ^v([1-9][0-9]*)\.([0-9]+)\.([0-9]+)$ ]]; then
+            VERSION_NAME="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
+            VERSION_CODE=$(( 1000 + 10#${BASH_REMATCH[1]} * 1000000 + 10#${BASH_REMATCH[2]} * 10000 + 10#${BASH_REMATCH[3]} * 100 ))
+            IS_PRERELEASE="false"
+          else
+            echo "::error::Tag '$RELEASE_TAG' does not match v*-beta.N or v[1-9].x.y. Refusing release."
+            exit 1
+          fi
+          APP_ID="io.github.fossrevive.unexpectednext"
+          echo "Resolved RELEASE_TAG=$RELEASE_TAG VERSION_NAME=$VERSION_NAME VERSION_CODE=$VERSION_CODE APP_ID=$APP_ID prerelease=$IS_PRERELEASE"
+          {
+            echo "release_tag=$RELEASE_TAG"
+            echo "version_name=$VERSION_NAME"
+            echo "version_code=$VERSION_CODE"
+            echo "app_id=$APP_ID"
+            echo "is_prerelease=$IS_PRERELEASE"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          submodules: true
+
+      - name: Set up Python 3
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: 8.14.4
+
+      - name: Ensure Android SDK licenses accepted
+        run: |
+          if [[ -n "${ANDROID_HOME:-}" && -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          fi
+
+      - name: Run unit tests
+        run: gradle test -PAPP_ID="${{ steps.meta.outputs.app_id }}" -PVERSION_CODE="${{ steps.meta.outputs.version_code }}" -PVERSION_NAME="${{ steps.meta.outputs.version_name }}"
+
+      - name: Verify generated files are up to date
+        run: git diff --name-only --exit-code
+
+      - name: Configure persistent PKCS12 release keystore (no debug fallback)
+        shell: bash
+        env:
+          REL_KS_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          REL_KS_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          REL_KS_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          REL_K_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$REL_KS_B64" || -z "$REL_KS_PASSWORD" || -z "$REL_KS_ALIAS" || -z "$REL_K_PASSWORD" ]]; then
+            echo "::error::Missing RELEASE_KEYSTORE_* secret(s). Debug signing fallback is forbidden for releases."
+            exit 1
+          fi
+          KS_FILE="$RUNNER_TEMP/unexpected-release.p12"
+          printf '%s' "$REL_KS_B64" | tr -d '[:space:]' | base64 --decode > "$KS_FILE"
+          chmod 600 "$KS_FILE"
+          test -s "$KS_FILE"
+          {
+            echo "RELEASE_KEYSTORE=$KS_FILE"
+            echo "RELEASE_KEYSTORE_TYPE=PKCS12"
+            echo "RELEASE_KEYSTORE_PASSWORD=$REL_KS_PASSWORD"
+            echo "RELEASE_KEY_ALIAS=$REL_KS_ALIAS"
+            echo "RELEASE_KEY_PASSWORD=$REL_K_PASSWORD"
+          } >> "$GITHUB_ENV"
+
+      - name: Build & strictly verify signed base release APK
+        id: build
+        env:
+          APP_ID: ${{ steps.meta.outputs.app_id }}
+          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          gradle assembleRelease \
+            -PAPP_ID="$APP_ID" \
+            -PAPP_NAME_RES="@string/app_name_fork_release" \
+            -PVERSION_CODE="$VERSION_CODE" \
+            -PVERSION_NAME="$VERSION_NAME"
+
+          APK_SRC=$(find build/outputs/apk/release -maxdepth 2 -type f -name '*.apk' ! -name '*-unsigned.apk' | head -n 1)
+          if [[ -z "${APK_SRC:-}" || ! -s "$APK_SRC" ]]; then
+            echo "::error::Signed release APK output not found."
+            exit 1
+          fi
+
+          APK_NAME="unexpected-next-${RELEASE_TAG}.apk"
+          cp "$APK_SRC" "$APK_NAME"
+
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          BUILD_TOOLS_DIR="$(find "$SDK_ROOT/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          APKSIGNER="$BUILD_TOOLS_DIR/apksigner"
+          AAPT2="$BUILD_TOOLS_DIR/aapt2"
+          if [[ ! -x "$APKSIGNER" || ! -x "$AAPT2" ]]; then
+            echo "::error::apksigner or aapt2 missing under $BUILD_TOOLS_DIR"
+            exit 1
+          fi
+
+          BADGING="$("$AAPT2" dump badging "$APK_NAME")"
+          if printf '%s\n' "$BADGING" | grep -q "application-debuggable"; then
+            echo "::error::$APK_NAME is debuggable! Refusing to publish."
+            exit 1
+          fi
+          ACTUAL_PKG="$(printf '%s\n' "$BADGING" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -n 1)"
+          ACTUAL_CODE="$(printf '%s\n' "$BADGING" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -n 1)"
+          ACTUAL_NAME="$(printf '%s\n' "$BADGING" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -n 1)"
+          echo "aapt2 badging: pkg=$ACTUAL_PKG versionCode=$ACTUAL_CODE versionName=$ACTUAL_NAME debuggable=false"
+          [[ "$ACTUAL_PKG" == "$APP_ID" ]] || { echo "::error::Package mismatch: expected=$APP_ID actual=$ACTUAL_PKG"; exit 1; }
+          [[ "$ACTUAL_CODE" == "$VERSION_CODE" ]] || { echo "::error::versionCode mismatch: expected=$VERSION_CODE actual=$ACTUAL_CODE"; exit 1; }
+          [[ "$ACTUAL_NAME" == "$VERSION_NAME" ]] || { echo "::error::versionName mismatch: expected=$VERSION_NAME actual=$ACTUAL_NAME"; exit 1; }
+
+          EXPECTED_SHA256="$(
+            keytool -list -v -storetype PKCS12 \
+              -keystore "$RELEASE_KEYSTORE" \
+              -alias "$RELEASE_KEY_ALIAS" \
+              -storepass:env RELEASE_KEYSTORE_PASSWORD \
+            | awk -F'SHA256:[[:space:]]*' '/SHA256:/ {gsub(/[:[:space:]]/, "", $2); print tolower($2); exit}'
+          )"
+          if [[ ! "$EXPECTED_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::Failed to extract SHA-256 cert fingerprint from RELEASE keystore."
+            exit 1
+          fi
+
+          VERIFY_OUT="$("$APKSIGNER" verify --verbose --print-certs "$APK_NAME")"
+          echo "$VERIFY_OUT"
+          if printf '%s' "$VERIFY_OUT" | grep -qi "Android Debug"; then
+            echo "::error::$APK_NAME is signed with Android Debug key!"
+            exit 1
+          fi
+          ACTUAL_SHA256="$(printf '%s\n' "$VERIFY_OUT" | awk -F'SHA-256 digest:[[:space:]]*' '/SHA-256 digest:/ {gsub(/[^0-9a-fA-F]/, "", $2); print tolower($2); exit}')"
+          if [[ -z "$ACTUAL_SHA256" || "$ACTUAL_SHA256" != "$EXPECTED_SHA256" ]]; then
+            echo "::error::Signer SHA-256 mismatch: expected=$EXPECTED_SHA256 actual=${ACTUAL_SHA256:-none}"
+            exit 1
+          fi
+
+          python3 - "$APK_NAME" <<'PY'
+          import sys, zipfile
+          apk_path = sys.argv[1]
+          with zipfile.ZipFile(apk_path, "r") as zf:
+              bad = zf.testzip()
+              if bad is not None:
+                  raise SystemExit(f"Corrupt zip entry in {apk_path}: {bad}")
+              names = set(zf.namelist())
+              for required in ("AndroidManifest.xml", "classes.dex"):
+                  if required not in names:
+                      raise SystemExit(f"Missing {required} in {apk_path}")
+          print(f"Verified APK archive integrity: {apk_path} ({len(names)} entries)")
+          PY
+
+          sha256sum "$APK_NAME" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Upload APK workflow artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: "Unexpected-Next-${{ steps.meta.outputs.release_tag }}"
+          path: "${{ steps.build.outputs.apk_name }}"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
+          APK_NAME: ${{ steps.build.outputs.apk_name }}
+          APP_ID: ${{ steps.meta.outputs.app_id }}
+          VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          IS_PRERELEASE: ${{ steps.meta.outputs.is_prerelease }}
+        run: |
+          set -euo pipefail
+          NOTES_FILE="${RUNNER_TEMP}/release-notes.md"
+          cat > "$NOTES_FILE" <<EOF
+          Unofficial GPL-3.0 fork of [Julow/Unexpected-Keyboard](https://github.com/Julow/Unexpected-Keyboard).
+
+          - **Package ID:** \`${APP_ID}\`
+          - **Version:** \`${VERSION_NAME}\` (\`versionCode\`: \`${VERSION_CODE}\`)
+          - **Signing:** Persistent \`RELEASE_KEYSTORE_*\` (PKCS12, non-debuggable, \`apksigner\` + \`aapt2\` verified)
+          - **Commit:** \`${GITHUB_SHA}\`
+
+          **F-Droid Main:** \`https://fossrevive.github.io/fdroid-repo/repo\`
+          EOF
+
+          PRERELEASE_FLAG=""
+          if [[ "$IS_PRERELEASE" == "true" ]]; then
+            PRERELEASE_FLAG="--prerelease"
+          fi
+          TITLE="Unexpected Next ${RELEASE_TAG}"
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release edit "$RELEASE_TAG" $PRERELEASE_FLAG --title "$TITLE" --notes-file "$NOTES_FILE"
+            gh release upload "$RELEASE_TAG" "$APK_NAME" SHA256SUMS.txt --clobber
+          else
+            gh release create "$RELEASE_TAG" "$APK_NAME" SHA256SUMS.txt \
+              $PRERELEASE_FLAG \
+              --target "$GITHUB_SHA" \
+              --title "$TITLE" \
+              --notes-file "$NOTES_FILE"
+          fi
+
+          apks_attached=$(gh release view "$RELEASE_TAG" --json assets --jq '[.assets[] | select(.name | endswith(".apk"))] | length')
+          [[ "$apks_attached" -ge 1 ]] || { echo "::error::Release $RELEASE_TAG has 0 .apk assets"; exit 1; }
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/unexpected-release.p12"

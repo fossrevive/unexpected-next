@@ -25,13 +25,25 @@ val resolvedVersionName = providers.gradleProperty("VERSION_NAME")
   ?.trim()
   ?.takeIf { it.isNotEmpty() }
   ?: "0.1.0-dev.1"
+val resolvedAppId = providers.gradleProperty("APP_ID")
+  .orElse(providers.environmentVariable("APP_ID"))
+  .orNull
+  ?.trim()
+  ?.takeIf { it.isNotEmpty() }
+  ?: "io.github.fossrevive.unexpectednext.dev"
+val resolvedAppNameRes = providers.gradleProperty("APP_NAME_RES")
+  .orElse(providers.environmentVariable("APP_NAME_RES"))
+  .orNull
+  ?.trim()
+  ?.takeIf { it.isNotEmpty() }
+  ?: "@string/app_name_fork_dev"
 
 android {
   namespace = "juloo.keyboard2"
   compileSdkVersion = "android-36"
 
   defaultConfig {
-    applicationId = "io.github.fossrevive.unexpectednext.dev"
+    applicationId = resolvedAppId
     minSdk = 21
     targetSdk { version = release(36) }
     versionCode = resolvedVersionCode
@@ -74,6 +86,7 @@ android {
       val ks = System.getenv("RELEASE_KEYSTORE")?.takeIf { it.isNotBlank() }
       if (ks != null) {
         storeFile = file(ks)
+        storeType = System.getenv("RELEASE_KEYSTORE_TYPE")?.takeIf { it.isNotBlank() } ?: "PKCS12"
         storePassword = System.getenv("RELEASE_KEYSTORE_PASSWORD")
         keyAlias = System.getenv("RELEASE_KEY_ALIAS")
         keyPassword = System.getenv("RELEASE_KEY_PASSWORD")
@@ -89,7 +102,7 @@ android {
         "proguard-rules.pro")
       isShrinkResources = true
       isDebuggable = false
-      resValue("string", "app_name", "@string/app_name_fork_dev")
+      resValue("string", "app_name", resolvedAppNameRes)
       signingConfig = signingConfigs["release"]
       isCrunchPngs = false // Reproducibility
     }

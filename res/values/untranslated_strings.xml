@@ -7,4 +7,5 @@
   <string name="launcher_anim_dash">-</string>
   <string name="launcher_repo_url">https://github.com/fossrevive/unexpected-next</string>
   <string name="app_name_fork_dev">Unexpected Next (Dev)</string>
+  <string name="app_name_fork_release">Unexpected Next</string>
 </resources>
