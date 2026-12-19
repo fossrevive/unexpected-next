@@ -18,8 +18,11 @@ public class SettingsActivity extends PreferenceActivity
   private static final int REQ_IMPORT_LAYOUT_XML = 1003;
   private static final int REQ_EXPORT_LAYOUT_XML = 1004;
   private static final int REQ_LAYOUT_MAKER = 1005;
+  private static final int REQ_EXPORT_CLIPBOARD_PINS = 1006;
+  private static final int REQ_IMPORT_CLIPBOARD_PINS = 1007;
 
   private String _pendingExportXml = null;
+  private boolean _replacePinsOnImport = false;
 
   @Override
   public void onCreate(Bundle savedInstanceState)
@@ -78,6 +81,41 @@ public class SettingsActivity extends PreferenceActivity
       @Override
       public void run() { startOpenDocument(REQ_IMPORT_BACKUP); }
     });
+    bindClick("export_clipboard_pins", new Runnable()
+    {
+      @Override
+      public void run()
+      {
+        startCreateDocument(REQ_EXPORT_CLIPBOARD_PINS, "application/json",
+            SettingsBackup.formatClipboardPinsFilenameNow());
+      }
+    });
+    bindClick("import_clipboard_pins", new Runnable()
+    {
+      @Override
+      public void run() { startImportClipboardPinsFlow(); }
+    });
+  }
+
+  private void startImportClipboardPinsFlow()
+  {
+    String[] options = new String[]{
+      getString(R.string.clipboard_pins_import_merge),
+      getString(R.string.clipboard_pins_import_replace)
+    };
+    new AlertDialog.Builder(this)
+      .setTitle(R.string.pref_import_clipboard_pins_title)
+      .setItems(options, new DialogInterface.OnClickListener()
+      {
+        @Override
+        public void onClick(DialogInterface _dialog, int which)
+        {
+          _replacePinsOnImport = (which == 1);
+          startOpenDocument(REQ_IMPORT_CLIPBOARD_PINS);
+        }
+      })
+      .setNegativeButton(android.R.string.cancel, null)
+      .show();
   }
 
   private void bindClick(String key, final Runnable action)
@@ -279,6 +317,23 @@ public class SettingsActivity extends PreferenceActivity
           _pendingExportXml = null;
           SettingsBackup.exportLayoutXml(this, uri, xml);
           Toast.makeText(this, "Exported layout XML.", Toast.LENGTH_SHORT).show();
+          break;
+        }
+        case REQ_EXPORT_CLIPBOARD_PINS:
+        {
+          int count = SettingsBackup.exportClipboardPins(this, uri);
+          Toast.makeText(this,
+              "Exported " + count + " pinned clipboard item(s).",
+              Toast.LENGTH_LONG).show();
+          break;
+        }
+        case REQ_IMPORT_CLIPBOARD_PINS:
+        {
+          int[] counts = SettingsBackup.importClipboardPins(this, uri, _replacePinsOnImport);
+          Toast.makeText(this,
+              (_replacePinsOnImport ? "Replaced with " : "Imported ")
+                  + counts[0] + " pin(s) (" + counts[1] + " total).",
+              Toast.LENGTH_LONG).show();
           break;
         }
       }

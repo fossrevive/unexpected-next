@@ -38,6 +38,10 @@ public final class SettingsBackup
 {
   public static final String BACKUP_FORMAT = "unexpected-keyboard-next-backup";
   public static final int BACKUP_VERSION = 1;
+  public static final String CLIPBOARD_PINS_PREFS_NAME = "pinned_clipboards";
+  public static final String CLIPBOARD_PINS_PREF_KEY = "pinned";
+  public static final String CLIPBOARD_PINS_FORMAT = "unexpected-keyboard-next-clipboard-pins";
+  public static final int CLIPBOARD_PINS_VERSION = 1;
   private static final int MAX_IMPORT_BYTES = 8 * 1024 * 1024; // 8 MiB safety cap
   private static final Pattern KEYBOARD_NAME_ATTR =
       Pattern.compile("(<keyboard\\b[^>]*\\bname=\")([^\"]*)(\")");
@@ -327,6 +331,157 @@ public final class SettingsBackup
   public static String formatBackupFilenameNow()
   {
     return formatBackupFilename(new Date());
+  }
+
+  /** Build a timestamped clipboard pins filename: unexpected-keyboard-next-pins_YYYYMMDD_HHMM.json */
+  public static String formatClipboardPinsFilename(Date date, TimeZone tz)
+  {
+    SimpleDateFormat sdf = new SimpleDateFormat("yyyyMMdd_HHmm", Locale.US);
+    sdf.setTimeZone(tz != null ? tz : TimeZone.getDefault());
+    return "unexpected-keyboard-next-pins_" + sdf.format(date != null ? date : new Date()) + ".json";
+  }
+
+  public static String formatClipboardPinsFilenameNow()
+  {
+    return formatClipboardPinsFilename(new Date(), TimeZone.getDefault());
+  }
+
+  /** Pure-Java serializer for pinned clipboard entries. */
+  public static String encodeClipboardPinsJson(List<String> pins, long exportedAtMs) throws JSONException
+  {
+    JSONObject root = new JSONObject();
+    root.put("format", CLIPBOARD_PINS_FORMAT);
+    root.put("version", CLIPBOARD_PINS_VERSION);
+    root.put("exported_at_ms", exportedAtMs);
+    JSONArray arr = new JSONArray();
+    if (pins != null)
+    {
+      for (String pin : pins)
+      {
+        if (pin != null)
+          arr.put(pin);
+      }
+    }
+    root.put("pins", arr);
+    return root.toString(2);
+  }
+
+  /**
+   * Pure-Java parser for pinned clipboard JSON bundles.
+   * Accepts either the versioned envelope object or a plain JSON array of strings.
+   */
+  public static List<String> decodeClipboardPinsJson(String raw) throws Exception
+  {
+    if (raw == null || raw.trim().isEmpty())
+      throw new Exception("The selected clipboard pins file is empty.");
+    String trimmed = raw.trim();
+    JSONArray arr;
+    if (trimmed.startsWith("["))
+    {
+      try
+      {
+        arr = new JSONArray(trimmed);
+      }
+      catch (JSONException e)
+      {
+        throw new Exception("Invalid JSON array of clipboard pins: " + e.getMessage(), e);
+      }
+    }
+    else
+    {
+      JSONObject root;
+      try
+      {
+        root = new JSONObject(trimmed);
+      }
+      catch (JSONException e)
+      {
+        throw new Exception("Invalid JSON clipboard pins file: " + e.getMessage(), e);
+      }
+      String format = root.optString("format", "");
+      if (!format.isEmpty() && !CLIPBOARD_PINS_FORMAT.equals(format))
+        throw new Exception("Unsupported clipboard pins format: " + format);
+      arr = root.optJSONArray("pins");
+      if (arr == null)
+        throw new Exception("Clipboard pins JSON is missing the 'pins' array.");
+    }
+
+    List<String> result = new ArrayList<String>();
+    for (int i = 0; i < arr.length(); i++)
+    {
+      Object item = arr.get(i);
+      if (!(item instanceof String))
+        throw new Exception("pins[" + i + "] must be a string.");
+      result.add((String)item);
+    }
+    return result;
+  }
+
+  /** Merge incoming pins onto existing pins, preserving order and skipping duplicates. */
+  public static List<String> mergeClipboardPins(List<String> existing, List<String> incoming)
+  {
+    List<String> merged = new ArrayList<String>();
+    Set<String> seen = new HashSet<String>();
+    if (existing != null)
+    {
+      for (String p : existing)
+      {
+        if (p != null && seen.add(p))
+          merged.add(p);
+      }
+    }
+    if (incoming != null)
+    {
+      for (String p : incoming)
+      {
+        if (p != null && seen.add(p))
+          merged.add(p);
+      }
+    }
+    return merged;
+  }
+
+  /** Read currently pinned clipboard entries from private SharedPreferences. */
+  public static List<String> getPinnedClipboards(Context ctx)
+  {
+    List<String> pins = new ArrayList<String>();
+    SharedPreferences store = ctx.getSharedPreferences(CLIPBOARD_PINS_PREFS_NAME, Context.MODE_PRIVATE);
+    ClipboardPinView.load_from_prefs(store, pins);
+    return pins;
+  }
+
+  /** Export all pinned clipboard entries to a user-selected SAF JSON URI. */
+  public static int exportClipboardPins(Context ctx, Uri uri) throws Exception
+  {
+    List<String> pins = getPinnedClipboards(ctx);
+    String json = encodeClipboardPinsJson(pins, System.currentTimeMillis());
+    writeUriUtf8(ctx, uri, json);
+    return pins.size();
+  }
+
+  /** Import pinned clipboard entries from a SAF JSON URI (merge or replace). */
+  public static int[] importClipboardPins(Context ctx, Uri uri, boolean replaceExisting) throws Exception
+  {
+    String raw = readUriUtf8(ctx, uri, MAX_IMPORT_BYTES);
+    List<String> incoming = decodeClipboardPinsJson(raw);
+    SharedPreferences store = ctx.getSharedPreferences(CLIPBOARD_PINS_PREFS_NAME, Context.MODE_PRIVATE);
+    List<String> finalPins;
+    if (replaceExisting)
+    {
+      finalPins = new ArrayList<String>(incoming);
+    }
+    else
+    {
+      List<String> existing = new ArrayList<String>();
+      ClipboardPinView.load_from_prefs(store, existing);
+      finalPins = mergeClipboardPins(existing, incoming);
+    }
+    JSONArray arr = new JSONArray();
+    for (String p : finalPins)
+      arr.put(p);
+    if (!store.edit().putString(CLIPBOARD_PINS_PREF_KEY, arr.toString()).commit())
+      throw new IOException("Failed to persist imported clipboard pins.");
+    return new int[]{ incoming.size(), finalPins.size() };
   }
 
   /**

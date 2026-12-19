@@ -69,6 +69,24 @@ public final class ClipboardPinView extends NonScrollListView
     ClipboardHistoryService.paste(_entries.get(pos));
   }
 
+  /** Reload pinned clipboard entries from SharedPreferences (e.g. after JSON import). */
+  public void reload_from_prefs()
+  {
+    if (_persist_store == null)
+      return;
+    _entries.clear();
+    load_from_prefs(_persist_store, _entries);
+    _adapter.notifyDataSetChanged();
+    invalidate();
+  }
+
+  @Override
+  protected void onWindowVisibilityChanged(int visibility)
+  {
+    if (visibility == View.VISIBLE)
+      reload_from_prefs();
+  }
+
   static void load_from_prefs(SharedPreferences store, List<String> dst)
   {
     String arr_s = store.getString(PERSIST_PREF, null);

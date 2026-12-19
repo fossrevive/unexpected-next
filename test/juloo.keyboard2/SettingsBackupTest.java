@@ -1,6 +1,8 @@
 package juloo.keyboard2;
 
+import java.util.Arrays;
 import java.util.Calendar;
+import java.util.List;
 import java.util.TimeZone;
 import org.junit.Test;
 import static org.junit.Assert.*;
@@ -26,6 +28,9 @@ public class SettingsBackupTest
     assertEquals(
         "unexpected-keyboard-next-backup_20261218_2237.json",
         SettingsBackup.formatBackupFilename(cal.getTime(), utc));
+    assertEquals(
+        "unexpected-keyboard-next-pins_20261218_2237.json",
+        SettingsBackup.formatClipboardPinsFilename(cal.getTime(), utc));
   }
 
   @Test
@@ -46,5 +51,38 @@ public class SettingsBackupTest
 
     String noName = "<keyboard script=\"latin\"></keyboard>";
     assertEquals(noName, SettingsBackup.appendCopySuffixToLayoutName(noName));
+  }
+
+  @Test
+  public void mergeClipboardPins_preservesOrderAndDeduplicates()
+  {
+    List<String> existing = Arrays.asList("alpha", "beta", "alpha");
+    List<String> incoming = Arrays.asList("beta", "gamma", null, "delta", "gamma");
+    assertEquals(
+        Arrays.asList("alpha", "beta", "gamma", "delta"),
+        SettingsBackup.mergeClipboardPins(existing, incoming));
+  }
+
+  @Test
+  public void clipboardPinsJson_roundTripAndValidation() throws Exception
+  {
+    List<String> src = Arrays.asList("line1\nline2", "special \"chars\" & emoji", "");
+    String encoded = SettingsBackup.encodeClipboardPinsJson(src, 123456789L);
+    assertEquals(src, SettingsBackup.decodeClipboardPinsJson(encoded));
+    assertEquals(Arrays.asList("a", "b"), SettingsBackup.decodeClipboardPinsJson("[\"a\", \"b\"]"));
+
+    try
+    {
+      SettingsBackup.decodeClipboardPinsJson("{\"format\":\"wrong\",\"pins\":[]}");
+      fail("Expected format rejection");
+    }
+    catch (Exception expected) {}
+
+    try
+    {
+      SettingsBackup.decodeClipboardPinsJson("[123]");
+      fail("Expected non-string rejection");
+    }
+    catch (Exception expected) {}
   }
 }

@@ -74,6 +74,8 @@
   </PreferenceCategory>
   <PreferenceCategory android:title="@string/pref_category_clipboard">
     <ListPreference android:key="clipboard_history_duration" android:defaultValue="5" android:entries="@array/pref_clipboard_history_duration_entries" android:entryValues="@array/pref_clipboard_history_duration_values" android:title="@string/pref_clipboard_history_duration" android:summary="%s" />
+    <Preference android:key="export_clipboard_pins" android:title="@string/pref_export_clipboard_pins_title" android:summary="@string/pref_export_clipboard_pins_summary" />
+    <Preference android:key="import_clipboard_pins" android:title="@string/pref_import_clipboard_pins_title" android:summary="@string/pref_import_clipboard_pins_summary" />
   </PreferenceCategory>
   <PreferenceCategory android:title="@string/pref_category_backup">
     <Preference android:key="export_settings_json" android:title="@string/pref_export_settings_json_title" android:summary="@string/pref_export_settings_json_summary" />
