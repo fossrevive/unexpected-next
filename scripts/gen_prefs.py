@@ -197,6 +197,10 @@ def preferences():
         ("-1", "pref_clipboard_history_duration_stop"),
       ], default="5", type_=TYPE.int_of_string,
          title="pref_clipboard_history_duration"),
+      Action("export_clipboard_pins", "pref_export_clipboard_pins_title",
+             summary="@string/pref_export_clipboard_pins_summary"),
+      Action("import_clipboard_pins", "pref_import_clipboard_pins_title",
+             summary="@string/pref_import_clipboard_pins_summary"),
     ]),
 
     Category("pref_category_backup", [
