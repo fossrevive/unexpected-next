@@ -39,6 +39,8 @@ concurrency:
 jobs:
   build-dev-apk:
     runs-on: ubuntu-latest
+    outputs:
+      release_tag: ${{ steps.meta.outputs.release_tag }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -289,3 +291,18 @@ jobs:
       - name: Clean up temporary keystore
         if: always()
         run: rm -f "$RUNNER_TEMP/unexpected-dev.p12"
+
+  notify:
+    needs: build-dev-apk
+    if: success()
+    uses: fossrevive/.github/.github/workflows/telegram-release-broadcast.yml@main
+    with:
+      repo_slug: ${{ github.repository }}
+      tag_name: ${{ needs.build-dev-apk.outputs.release_tag }}
+      release_url: https://github.com/${{ github.repository }}/releases/tag/${{ needs.build-dev-apk.outputs.release_tag }}
+      topic_id: "3"
+      upload_apks: false
+    secrets:
+      TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+      TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+      TG_OWNER_CHAT_ID: ${{ secrets.TG_OWNER_CHAT_ID }}
