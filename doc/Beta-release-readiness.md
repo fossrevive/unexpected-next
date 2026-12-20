@@ -27,7 +27,7 @@ This document tracks readiness to promote the fork from `dev` to a `main` beta c
 1. **Wait for green CI on `dev`:** confirm `check-generated.yml` and `make-apk.yml` pass on the latest `dev` commit (including `SettingsBackupTest` and `git diff --name-only --exit-code`).
 2. **Verify release signing & branding decisions:**
    - Finalize brand name (current candidates: *Unexpected Plus*, *KeyForge FOSS*, *LayoutLab Keyboard*, *GridShift*).
-   - Decide whether beta stays side-by-side (`io.github.fossrevive.unexpectednext.dev` or `.beta`) or switches to the permanent `applicationId` (note: changing `applicationId` or signing keystore requires a fresh install; document SAF `.json` backup/restore migration first).
+   - Decide whether beta stays side-by-side (`io.github.fossrevive.keyboard.uk.dev` or `.beta`) or switches to the permanent `applicationId` (`io.github.fossrevive.keyboard.uk`) (note: changing `applicationId` or signing keystore requires a fresh install; document SAF `.json` backup/restore migration first).
    - Ensure GitHub Actions secrets (`RELEASE_KEYSTORE` / `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`) are configured before cutting a non-debug signed beta.
 3. **Branch & workflow wiring for `main`:**
    - Create `main` from the approved `dev` commit and push `origin main`.

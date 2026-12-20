@@ -4,7 +4,7 @@
 >
 > - **Repository:** https://github.com/fossrevive/unexpected-next
 > - **Releases:** https://github.com/fossrevive/unexpected-next/releases
-> - **Package ID (Dev):** `io.github.fossrevive.unexpectednext.dev` (app name **Unexpected Next (Dev)** — installs side-by-side with upstream `juloo.keyboard2`)
+> - **Package ID:** `io.github.fossrevive.keyboard.uk` (Dev: `io.github.fossrevive.keyboard.uk.dev`, app name **Unexpected Next (Dev)** — installs side-by-side with upstream `juloo.keyboard2`)
 
 ## What This Fork Adds Over Unexpected Keyboard
 

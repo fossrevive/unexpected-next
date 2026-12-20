@@ -36,7 +36,7 @@ jobs:
             echo "::error::Tag '$RELEASE_TAG' does not match v*-beta.N or v[1-9].x.y. Refusing release."
             exit 1
           fi
-          APP_ID="io.github.fossrevive.unexpectednext"
+          APP_ID="io.github.fossrevive.keyboard.uk"
           echo "Resolved RELEASE_TAG=$RELEASE_TAG VERSION_NAME=$VERSION_NAME VERSION_CODE=$VERSION_CODE APP_ID=$APP_ID prerelease=$IS_PRERELEASE"
           {
             echo "release_tag=$RELEASE_TAG"

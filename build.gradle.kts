@@ -31,7 +31,7 @@ val resolvedAppId = providers.gradleProperty("APP_ID")
   .orNull
   ?.trim()
   ?.takeIf { it.isNotEmpty() }
-  ?: "io.github.fossrevive.unexpectednext.dev"
+  ?: "io.github.fossrevive.keyboard.uk.dev"
 val resolvedAppNameRes = providers.gradleProperty("APP_NAME_RES")
   .orElse(providers.environmentVariable("APP_NAME_RES"))
   .orNull
@@ -112,7 +112,7 @@ android {
       isMinifyEnabled = false
       isShrinkResources = false
       isDebuggable = true
-      // Keep applicationId as io.github.fossrevive.unexpectednext.dev (already .dev suffixed)
+      // Keep applicationId as io.github.fossrevive.keyboard.uk.dev (already .dev suffixed)
       // so Obtainium dev builds install side-by-side with juloo.keyboard2.
       resValue("string", "app_name", "@string/app_name_fork_dev")
       resValue("bool", "debug_logs", "true")

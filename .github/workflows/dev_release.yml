@@ -97,7 +97,7 @@ jobs:
 
           VERSION_NAME="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}-dev.${BASH_REMATCH[4]}"
           VERSION_CODE=$(( 1000 + 10#${BASH_REMATCH[1]} * 1000000 + 10#${BASH_REMATCH[2]} * 10000 + 10#${BASH_REMATCH[3]} * 100 + 10#${BASH_REMATCH[4]} ))
-          APP_ID="io.github.fossrevive.unexpectednext.dev"
+          APP_ID="io.github.fossrevive.keyboard.uk.dev"
 
           INPUT_CODE="${{ inputs.version_code }}"
           if [[ -n "$INPUT_CODE" ]]; then

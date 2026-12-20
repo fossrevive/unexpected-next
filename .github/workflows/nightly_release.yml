@@ -52,7 +52,7 @@ jobs:
           RELEASE_TAG="nightly-${GITHUB_RUN_NUMBER}"
           VERSION_NAME="0.1.0-nightly.${GITHUB_RUN_NUMBER}"
           VERSION_CODE=$(( 1000 + GITHUB_RUN_NUMBER ))
-          APP_ID="io.github.fossrevive.unexpectednext.dev"
+          APP_ID="io.github.fossrevive.keyboard.uk.dev"
           echo "Resolved RELEASE_TAG=$RELEASE_TAG VERSION_NAME=$VERSION_NAME VERSION_CODE=$VERSION_CODE APP_ID=$APP_ID"
           {
             echo "release_tag=$RELEASE_TAG"
